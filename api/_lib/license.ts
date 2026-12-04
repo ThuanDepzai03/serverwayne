@@ -8,6 +8,7 @@ export type ApiRequest = {
     authorization?: string | string[];
     cookie?: string | string[];
     'x-forwarded-for'?: string | string[];
+    'x-vercel-id'?: string | string[];
   };
 };
 
@@ -62,6 +63,27 @@ const ADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60;
 
 function send(res: ApiResponse, status: number, body: Record<string, unknown>) {
   return res.status(status).json(body);
+}
+
+export function logApiFailure(req: ApiRequest, route: string, stage: string, error: unknown) {
+  const requestId = req.headers['x-vercel-id'];
+  const errorInfo = error instanceof Error
+    ? { name: error.name, message: error.message, stack: error.stack }
+    : isRecord(error)
+      ? {
+          name: typeof error.name === 'string' ? error.name : undefined,
+          code: typeof error.code === 'string' ? error.code : undefined,
+          message: typeof error.message === 'string' ? error.message : 'Unknown error',
+        }
+      : { message: 'Unknown error' };
+  const normalizedRequestId = Array.isArray(requestId) ? requestId[0] : requestId;
+  console.error(JSON.stringify({
+    event: 'license_api_failure',
+    route,
+    stage,
+    request_id: typeof normalizedRequestId === 'string' ? normalizedRequestId : undefined,
+    error: errorInfo,
+  }));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -169,7 +191,10 @@ function methodNotAllowed(req: ApiRequest, res: ApiResponse): boolean {
 export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptions) {
   const activate = async (req: ApiRequest, res: ApiResponse) => {
     if (methodNotAllowed(req, res)) return;
-    if (!env.LICENSE_SIGNING_PRIVATE_KEY) return send(res, 500, { valid: false, error: 'internal_error' });
+    if (!env.LICENSE_SIGNING_PRIVATE_KEY) {
+      logApiFailure(req, '/api/activate', 'configuration', new Error('LICENSE_SIGNING_PRIVATE_KEY is missing'));
+      return send(res, 500, { valid: false, error: 'internal_error' });
+    }
     const credentials = readCredentials(req);
     if (!credentials) return send(res, 400, { valid: false, error: 'invalid_request' });
 
@@ -182,7 +207,10 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
       p_key: credentials.key,
       p_hwid: credentials.hwid,
     });
-    if (error) return send(res, 500, { valid: false, error: 'internal_error' });
+    if (error) {
+      logApiFailure(req, '/api/activate', 'activate_license RPC', error);
+      return send(res, 500, { valid: false, error: 'internal_error' });
+    }
     const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY);
     if (!signed) return send(res, 200, { valid: false });
     return send(res, 200, signed);
@@ -190,7 +218,10 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
 
   const validate = async (req: ApiRequest, res: ApiResponse) => {
     if (methodNotAllowed(req, res)) return;
-    if (!env.LICENSE_SIGNING_PRIVATE_KEY) return send(res, 500, { valid: false, error: 'internal_error' });
+    if (!env.LICENSE_SIGNING_PRIVATE_KEY) {
+      logApiFailure(req, '/api/validate', 'configuration', new Error('LICENSE_SIGNING_PRIVATE_KEY is missing'));
+      return send(res, 500, { valid: false, error: 'internal_error' });
+    }
     const credentials = readCredentials(req);
     if (!credentials) return send(res, 400, { valid: false, error: 'invalid_request' });
 
@@ -198,7 +229,10 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
       p_key: credentials.key,
       p_hwid: credentials.hwid,
     });
-    if (error) return send(res, 500, { valid: false, error: 'internal_error' });
+    if (error) {
+      logApiFailure(req, '/api/validate', 'validate_license RPC', error);
+      return send(res, 500, { valid: false, error: 'internal_error' });
+    }
     const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY);
     if (!signed) return send(res, 200, { valid: false });
     return send(res, 200, signed);

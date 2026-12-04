@@ -100,6 +100,30 @@ describe('license API handlers', () => {
     expect(result.body).toMatchObject({ valid: true, key: 'trial-key', hwid: 'device-a' });
   });
 
+  it('logs validation RPC failures with request ID without logging license credentials', async () => {
+    const client = clientWithRpc(null, { code: 'PGRST202', message: 'validate_license RPC not found' });
+    const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey } });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { response, result } = responseHarness();
+
+    await handlers.validate(request('POST', { key: 'private-test-key', hwid: 'private-test-hwid' }, {
+      'x-vercel-id': 'iad1::request-123',
+    }), response);
+
+    expect(result.status).toBe(500);
+    const entry = JSON.parse(String(log.mock.calls[0][0]));
+    expect(entry).toMatchObject({
+      event: 'license_api_failure',
+      route: '/api/validate',
+      stage: 'validate_license RPC',
+      request_id: 'iad1::request-123',
+      error: { code: 'PGRST202', message: 'validate_license RPC not found' },
+    });
+    expect(JSON.stringify(entry)).not.toContain('private-test-key');
+    expect(JSON.stringify(entry)).not.toContain('private-test-hwid');
+    log.mockRestore();
+  });
+
   it('marks lifetime licenses and rejects invalid methods and malformed bodies', async () => {
     const lifetime = { ...activeTrial, plan: 'lifetime' as const, expires_at: null };
     const client = clientWithRpc({ valid: true, license: lifetime });
