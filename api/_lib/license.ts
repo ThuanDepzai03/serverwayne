@@ -1,0 +1,422 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+
+export type ApiRequest = {
+  method?: string;
+  body?: unknown;
+  query?: Record<string, string | string[] | undefined>;
+  headers: {
+    authorization?: string | string[];
+    cookie?: string | string[];
+    'x-forwarded-for'?: string | string[];
+  };
+};
+
+export type ApiResponse = {
+  status: (code: number) => ApiResponse;
+  json: (body: Record<string, unknown>) => unknown;
+  setHeader: (name: string, value: string) => unknown;
+};
+
+type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'lifetime';
+type ManagedPlan = Plan;
+
+type LicenseRow = {
+  key: string;
+  hwid: string | null;
+  plan: Plan;
+  duration_hours: number;
+  expires_at: string | null;
+  activated_at: string | null;
+  revoked: boolean;
+  created_at: string;
+};
+
+type RpcResult = { data: unknown; error: unknown };
+
+export type LicenseClient = {
+  rpc: (name: string, args: Record<string, unknown>) => Promise<RpcResult>;
+  from: (table: string) => {
+    insert: (values: Record<string, unknown>) => {
+      select: (columns: string) => {
+        single: () => Promise<{ data: LicenseRow | null; error: unknown }>;
+      };
+    };
+  };
+};
+
+type RateLimiter = { limit: (identifier: string) => Promise<{ success: boolean }> };
+
+type HandlerOptions = {
+  client: LicenseClient;
+  env: NodeJS.ProcessEnv;
+  rateLimiter?: RateLimiter;
+};
+
+type SessionHandlerOptions = {
+  env: NodeJS.ProcessEnv;
+  rateLimiter?: RateLimiter;
+};
+
+const ADMIN_SESSION_COOKIE = 'license_admin_session';
+const ADMIN_SESSION_TTL_SECONDS = 8 * 60 * 60;
+
+function send(res: ApiResponse, status: number, body: Record<string, unknown>) {
+  return res.status(status).json(body);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function readCredentials(req: ApiRequest): { key: string; hwid: string } | null {
+  if (!isRecord(req.body)) return null;
+  const { key, hwid } = req.body;
+  if (
+    typeof key !== 'string' || key.length < 1 || key.length > 128 ||
+    typeof hwid !== 'string' || hwid.length < 1 || hwid.length > 256
+  ) return null;
+  return { key, hwid };
+}
+
+function signLicense(row: LicenseRow, secret: string): string {
+  const payload = JSON.stringify([row.key, row.hwid, row.plan, row.expires_at]);
+  return createHmac('sha256', secret).update(payload).digest('hex');
+}
+
+function withSignature(data: unknown, secret: string): Record<string, unknown> | null {
+  if (!isRecord(data) || data.valid !== true || !isRecord(data.license)) return null;
+  const license = data.license as unknown as LicenseRow;
+  return {
+    valid: true,
+    plan: license.plan,
+    expires_at: license.expires_at,
+    lifetime: license.plan === 'lifetime',
+    signature: signLicense(license, secret),
+  };
+}
+
+function validAdminSecret(req: ApiRequest, expected: string | undefined): boolean {
+  const authorization = req.headers.authorization;
+  if (!expected || typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) {
+    return false;
+  }
+  const supplied = Buffer.from(authorization.slice(7));
+  const configured = Buffer.from(expected);
+  return supplied.length === configured.length && timingSafeEqual(supplied, configured);
+}
+
+function secureStringEquals(suppliedValue: string, expectedValue: string | undefined): boolean {
+  if (!expectedValue) return false;
+  const supplied = Buffer.from(suppliedValue);
+  const expected = Buffer.from(expectedValue);
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
+function adminSessionSignature(expiresAt: string, secret: string): string {
+  return createHmac('sha256', secret).update(`admin-session:${expiresAt}`).digest('base64url');
+}
+
+function readAdminSession(req: ApiRequest): string | null {
+  const cookieHeader = req.headers.cookie;
+  if (typeof cookieHeader !== 'string') return null;
+  const cookie = cookieHeader.split(';').map((part) => part.trim())
+    .find((part) => part.startsWith(`${ADMIN_SESSION_COOKIE}=`));
+  return cookie?.slice(ADMIN_SESSION_COOKIE.length + 1) ?? null;
+}
+
+function validAdminSession(req: ApiRequest, secret: string | undefined): boolean {
+  if (!secret) return false;
+  const token = readAdminSession(req);
+  if (!token) return false;
+  const [expiresAt, suppliedSignature, extra] = token.split('.');
+  if (!expiresAt || !suppliedSignature || extra !== undefined) return false;
+  const expiresAtSeconds = Number(expiresAt);
+  if (!Number.isSafeInteger(expiresAtSeconds) || expiresAtSeconds <= Math.floor(Date.now() / 1000)) {
+    return false;
+  }
+  const supplied = Buffer.from(suppliedSignature);
+  const expected = Buffer.from(adminSessionSignature(expiresAt, secret));
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
+function setAdminSessionCookie(res: ApiResponse, env: NodeJS.ProcessEnv, value: string) {
+  const secure = env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader(
+    'Set-Cookie',
+    `${ADMIN_SESSION_COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=${ADMIN_SESSION_TTL_SECONDS}${secure}`,
+  );
+  res.setHeader('Cache-Control', 'no-store');
+}
+
+function requestIdentifier(req: ApiRequest): string {
+  const forwardedFor = req.headers['x-forwarded-for'];
+  return typeof forwardedFor === 'string' ? forwardedFor.split(',')[0].trim() : 'unknown';
+}
+
+function methodNotAllowed(req: ApiRequest, res: ApiResponse): boolean {
+  if (req.method === 'POST') return false;
+  res.setHeader('Allow', 'POST');
+  send(res, 405, { error: 'method_not_allowed' });
+  return true;
+}
+
+export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptions) {
+  const activate = async (req: ApiRequest, res: ApiResponse) => {
+    if (methodNotAllowed(req, res)) return;
+    if (!env.LICENSE_SIGNING_SECRET) return send(res, 500, { valid: false, error: 'internal_error' });
+    const credentials = readCredentials(req);
+    if (!credentials) return send(res, 400, { valid: false, error: 'invalid_request' });
+
+    if (rateLimiter) {
+      const limit = await rateLimiter.limit(requestIdentifier(req));
+      if (!limit.success) return send(res, 429, { valid: false, error: 'rate_limited' });
+    }
+
+    const { data, error } = await client.rpc('activate_license', {
+      p_key: credentials.key,
+      p_hwid: credentials.hwid,
+    });
+    if (error) return send(res, 500, { valid: false, error: 'internal_error' });
+    const signed = withSignature(data, env.LICENSE_SIGNING_SECRET ?? '');
+    if (!signed) return send(res, 200, { valid: false });
+    return send(res, 200, signed);
+  };
+
+  const validate = async (req: ApiRequest, res: ApiResponse) => {
+    if (methodNotAllowed(req, res)) return;
+    if (!env.LICENSE_SIGNING_SECRET) return send(res, 500, { valid: false, error: 'internal_error' });
+    const credentials = readCredentials(req);
+    if (!credentials) return send(res, 400, { valid: false, error: 'invalid_request' });
+
+    const { data, error } = await client.rpc('validate_license', {
+      p_key: credentials.key,
+      p_hwid: credentials.hwid,
+    });
+    if (error) return send(res, 500, { valid: false, error: 'internal_error' });
+    const signed = withSignature(data, env.LICENSE_SIGNING_SECRET ?? '');
+    if (!signed) return send(res, 200, { valid: false });
+    return send(res, 200, signed);
+  };
+
+  const createKey = async (req: ApiRequest, res: ApiResponse) => {
+    if (methodNotAllowed(req, res)) return;
+    if (!validAdminSecret(req, env.ADMIN_SECRET) && !validAdminSession(req, env.ADMIN_SECRET)) {
+      return send(res, 401, { error: 'unauthorized' });
+    }
+    if (!isRecord(req.body)) return send(res, 400, { error: 'invalid_request' });
+
+    const { plan, duration_hours: durationHours } = req.body;
+    if (
+      (plan !== 'trial' && plan !== 'lifetime') ||
+      (plan === 'trial' && (!Number.isSafeInteger(durationHours) || Number(durationHours) <= 0)) ||
+      (plan === 'lifetime' && durationHours !== undefined && durationHours !== 0)
+    ) return send(res, 400, { error: 'invalid_request' });
+
+    const key = randomBytes(24).toString('base64url');
+    const { data, error } = await client.from('licenses').insert({
+      key,
+      plan,
+      duration_hours: plan === 'trial' ? durationHours : 0,
+    }).select('key').single();
+    if (error || !data) return send(res, 500, { error: 'internal_error' });
+    return send(res, 201, { key: data.key, plan });
+  };
+
+  return { activate, validate, createKey };
+}
+
+export function createAdminSessionHandlers({ env, rateLimiter }: SessionHandlerOptions) {
+  const login = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    if (rateLimiter && !(await rateLimiter.limit(requestIdentifier(req))).success) {
+      return send(res, 429, { error: 'rate_limited' });
+    }
+    if (!isRecord(req.body) || typeof req.body.secret !== 'string' ||
+        !secureStringEquals(req.body.secret, env.ADMIN_SECRET)) {
+      return send(res, 401, { error: 'unauthorized' });
+    }
+
+    const expiresAt = String(Math.floor(Date.now() / 1000) + ADMIN_SESSION_TTL_SECONDS);
+    const token = `${expiresAt}.${adminSessionSignature(expiresAt, env.ADMIN_SECRET as string)}`;
+    setAdminSessionCookie(res, env, token);
+    return send(res, 200, { authenticated: true });
+  };
+
+  const session = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    return send(res, 200, { authenticated: validAdminSession(req, env.ADMIN_SECRET) });
+  };
+
+  const logout = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    const secure = env.NODE_ENV === 'production' ? '; Secure' : '';
+    res.setHeader(
+      'Set-Cookie',
+      `${ADMIN_SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=0${secure}`,
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    return send(res, 200, { authenticated: false });
+  };
+
+  return { login, session, logout };
+}
+
+function isManagedPlan(value: unknown): value is ManagedPlan {
+  return value === 'trial' || value === 'hour' || value === 'day' || value === 'week' ||
+    value === 'month' || value === 'lifetime';
+}
+
+function getRouteKey(req: ApiRequest): string | null {
+  const key = req.query?.key;
+  return typeof key === 'string' && key.length > 0 && key.length <= 128 ? key : null;
+}
+
+type AdminLicenseHandlerOptions = {
+  client: LicenseClient;
+  env: NodeJS.ProcessEnv;
+};
+
+export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerOptions) {
+  const authorize = (req: ApiRequest, res: ApiResponse) => {
+    if (validAdminSecret(req, env.ADMIN_SECRET) || validAdminSession(req, env.ADMIN_SECRET)) return true;
+    send(res, 401, { error: 'unauthorized' });
+    return false;
+  };
+
+  const list = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    if (!authorize(req, res)) return;
+    const { data, error } = await client.rpc('admin_list_licenses', {});
+    if (error) return send(res, 500, { error: 'internal_error' });
+    return send(res, 200, { licenses: data ?? [] });
+  };
+
+  const create = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    if (!authorize(req, res)) return;
+    if (!isRecord(req.body) || !isManagedPlan(req.body.plan)) {
+      return send(res, 400, { error: 'invalid_request' });
+    }
+    const plan = req.body.plan;
+    const durationHours = plan === 'lifetime' ? 0 : req.body.duration_hours;
+    if (plan !== 'lifetime' &&
+        (!Number.isSafeInteger(durationHours) || Number(durationHours) < 1 || Number(durationHours) > 876000)) {
+      return send(res, 400, { error: 'invalid_request' });
+    }
+
+    const key = randomBytes(24).toString('base64url');
+    const { data, error } = await client.rpc('admin_create_license', {
+      p_key: key,
+      p_plan: plan,
+      p_duration_hours: durationHours,
+    });
+    if (error || !data) return send(res, 500, { error: 'internal_error' });
+    return send(res, 201, { license: data });
+  };
+
+  const update = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'PATCH') {
+      res.setHeader('Allow', 'PATCH');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    if (!authorize(req, res)) return;
+    const key = getRouteKey(req);
+    if (!key || !isRecord(req.body) || !isManagedPlan(req.body.plan) ||
+        typeof req.body.revoked !== 'boolean' ||
+        !(req.body.hwid === null || (typeof req.body.hwid === 'string' && req.body.hwid.length <= 256))) {
+      return send(res, 400, { error: 'invalid_request' });
+    }
+    const plan = req.body.plan;
+    const durationHours = plan === 'lifetime' ? 0 : req.body.duration_hours;
+    if (plan !== 'lifetime' &&
+        (!Number.isSafeInteger(durationHours) || Number(durationHours) < 1 || Number(durationHours) > 876000)) {
+      return send(res, 400, { error: 'invalid_request' });
+    }
+    let expiresAt: string | null = null;
+    if (plan !== 'lifetime') {
+      if (typeof req.body.expires_at === 'string' && !Number.isNaN(Date.parse(req.body.expires_at))) {
+        expiresAt = new Date(req.body.expires_at).toISOString();
+      } else if (req.body.expires_at !== null) {
+        return send(res, 400, { error: 'invalid_request' });
+      }
+    }
+
+    const { data, error } = await client.rpc('admin_update_license', {
+      p_key: key,
+      p_plan: plan,
+      p_duration_hours: durationHours,
+      p_expires_at: expiresAt,
+      p_revoked: req.body.revoked,
+      p_hwid: req.body.hwid,
+    });
+    if (error) return send(res, 500, { error: 'internal_error' });
+    if (!data) return send(res, 404, { error: 'not_found' });
+    return send(res, 200, { license: data });
+  };
+
+  const audit = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    if (!authorize(req, res)) return;
+    const key = getRouteKey(req);
+    if (!key) return send(res, 400, { error: 'invalid_request' });
+    const { data, error } = await client.rpc('admin_list_license_audit', { p_key: key });
+    if (error) return send(res, 500, { error: 'internal_error' });
+    return send(res, 200, { history: data ?? [] });
+  };
+
+  const action = (rpcName: string, argsFor: (key: string, body: Record<string, unknown>) => Record<string, unknown>) =>
+    async (req: ApiRequest, res: ApiResponse) => {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST');
+        return send(res, 405, { error: 'method_not_allowed' });
+      }
+      if (!authorize(req, res)) return;
+      const key = getRouteKey(req);
+      const body = isRecord(req.body) ? req.body : {};
+      if (!key) return send(res, 400, { error: 'invalid_request' });
+      if (rpcName === 'admin_extend_license' &&
+          (!Number.isSafeInteger(body.hours) || Number(body.hours) < 1 || Number(body.hours) > 876000 ||
+           (body.base !== 'now' && body.base !== 'expiry'))) {
+        return send(res, 400, { error: 'invalid_request' });
+      }
+
+      const { data, error } = await client.rpc(rpcName, argsFor(key, body));
+      if (error) return send(res, 500, { error: 'internal_error' });
+      if (!data) return send(res, 404, { error: 'not_found' });
+      return send(res, 200, { license: data });
+    };
+
+  return {
+    list,
+    create,
+    update,
+    audit,
+    revoke: action('admin_revoke_license', (key) => ({ p_key: key })),
+    extend: action('admin_extend_license', (key, body) => ({
+      p_key: key,
+      p_hours: body.hours,
+      p_base: body.base,
+    })),
+    lifetime: action('admin_set_license_lifetime', (key) => ({ p_key: key })),
+    resetHwid: action('admin_reset_license_hwid', (key) => ({ p_key: key })),
+  };
+}
