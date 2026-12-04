@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, createPrivateKey, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 
 export type ApiRequest = {
   method?: string;
@@ -78,20 +78,26 @@ function readCredentials(req: ApiRequest): { key: string; hwid: string } | null 
   return { key, hwid };
 }
 
-function signLicense(row: LicenseRow, secret: string): string {
-  const payload = JSON.stringify([row.key, row.hwid, row.plan, row.expires_at]);
-  return createHmac('sha256', secret).update(payload).digest('hex');
+function signLicense(row: LicenseRow, privateKeyPem: string) {
+  const signedPayload = JSON.stringify([row.key, row.hwid, row.plan, row.expires_at]);
+  const privateKey = createPrivateKey(privateKeyPem.replace(/\\n/g, '\n'));
+  const signature = sign(null, Buffer.from(signedPayload, 'utf8'), privateKey).toString('base64');
+  return { signedPayload, signature };
 }
 
-function withSignature(data: unknown, secret: string): Record<string, unknown> | null {
+function withSignature(data: unknown, privateKeyPem: string): Record<string, unknown> | null {
   if (!isRecord(data) || data.valid !== true || !isRecord(data.license)) return null;
   const license = data.license as unknown as LicenseRow;
+  const { signedPayload, signature } = signLicense(license, privateKeyPem);
   return {
     valid: true,
+    key: license.key,
+    hwid: license.hwid,
     plan: license.plan,
     expires_at: license.expires_at,
     lifetime: license.plan === 'lifetime',
-    signature: signLicense(license, secret),
+    signed_payload: signedPayload,
+    signature,
   };
 }
 
@@ -163,7 +169,7 @@ function methodNotAllowed(req: ApiRequest, res: ApiResponse): boolean {
 export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptions) {
   const activate = async (req: ApiRequest, res: ApiResponse) => {
     if (methodNotAllowed(req, res)) return;
-    if (!env.LICENSE_SIGNING_SECRET) return send(res, 500, { valid: false, error: 'internal_error' });
+    if (!env.LICENSE_SIGNING_PRIVATE_KEY) return send(res, 500, { valid: false, error: 'internal_error' });
     const credentials = readCredentials(req);
     if (!credentials) return send(res, 400, { valid: false, error: 'invalid_request' });
 
@@ -177,14 +183,14 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
       p_hwid: credentials.hwid,
     });
     if (error) return send(res, 500, { valid: false, error: 'internal_error' });
-    const signed = withSignature(data, env.LICENSE_SIGNING_SECRET ?? '');
+    const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY);
     if (!signed) return send(res, 200, { valid: false });
     return send(res, 200, signed);
   };
 
   const validate = async (req: ApiRequest, res: ApiResponse) => {
     if (methodNotAllowed(req, res)) return;
-    if (!env.LICENSE_SIGNING_SECRET) return send(res, 500, { valid: false, error: 'internal_error' });
+    if (!env.LICENSE_SIGNING_PRIVATE_KEY) return send(res, 500, { valid: false, error: 'internal_error' });
     const credentials = readCredentials(req);
     if (!credentials) return send(res, 400, { valid: false, error: 'invalid_request' });
 
@@ -193,7 +199,7 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
       p_hwid: credentials.hwid,
     });
     if (error) return send(res, 500, { valid: false, error: 'internal_error' });
-    const signed = withSignature(data, env.LICENSE_SIGNING_SECRET ?? '');
+    const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY);
     if (!signed) return send(res, 200, { valid: false });
     return send(res, 200, signed);
   };
