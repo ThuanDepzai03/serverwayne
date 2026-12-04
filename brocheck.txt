@@ -1,0 +1,8 @@
+https://uxarlxvjblidspthiodh.supabase.co
+Service Role Key
+sb_secret_ZIw8cvr5wsSfvKG-o2ffiA_xqwe3QYD
+
+LICENSE_SIGNING_SECRET 1 
+j3h3PiqnRgfD7jQbAaxSGbxQNgFRsru4rpn_3PIP9jo
+LICENSE_SIGNING_SECRET 2
+DSKoQVqB0j-ewEWsae9qiQMjszTZPAyI2vtti2xgz1M

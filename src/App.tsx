@@ -1,0 +1,599 @@
+import { useEffect, useState } from 'react';
+import {
+  ActionIcon,
+  Alert,
+  Badge,
+  Button,
+  Card,
+  Group,
+  Modal,
+  NumberInput,
+  PasswordInput,
+  Select,
+  Stack,
+  Switch,
+  Table,
+  Text,
+  TextInput,
+  Title,
+  Tooltip,
+} from '@mantine/core';
+import {
+  ArrowUpRight,
+  BadgeCheck,
+  Check,
+  Clock3,
+  Copy,
+  FileClock,
+  History,
+  KeyRound,
+  LogOut,
+  Pencil,
+  Plus,
+  RefreshCcw,
+  Search,
+  ShieldCheck,
+  X,
+} from 'lucide-react';
+
+type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'lifetime';
+type Status = 'active' | 'expired' | 'revoked' | 'unactivated';
+type License = {
+  key: string;
+  hwid: string | null;
+  plan: Plan;
+  duration_hours: number;
+  expires_at: string | null;
+  activated_at: string | null;
+  last_seen_at: string | null;
+  revoked: boolean;
+  created_at: string;
+  status: Status;
+  remaining_seconds: number | null;
+};
+type AuditEntry = {
+  id: number;
+  action: string;
+  actor: string;
+  changes: Record<string, unknown>;
+  created_at: string;
+};
+type ApiResult = {
+  authenticated?: boolean;
+  license?: License;
+  licenses?: License[];
+  history?: AuditEntry[];
+  error?: string;
+};
+type EditDraft = {
+  plan: Plan;
+  duration_hours: number | string;
+  expires_at: string;
+  revoked: boolean;
+  hwid: string;
+};
+type ConfirmAction = { license: License; action: 'revoke' | 'lifetime' | 'reset-hwid' } | null;
+
+const planOptions = [
+  { value: 'trial', label: 'Trial' },
+  { value: 'hour', label: 'Hour' },
+  { value: 'day', label: 'Day' },
+  { value: 'week', label: 'Week' },
+  { value: 'month', label: 'Month' },
+  { value: 'lifetime', label: 'Lifetime' },
+];
+const planDefaults: Record<Plan, number> = {
+  trial: 24,
+  hour: 1,
+  day: 24,
+  week: 168,
+  month: 720,
+  lifetime: 0,
+};
+
+async function requestJson(url: string, init?: RequestInit): Promise<ApiResult> {
+  const response = await fetch(url, { ...init, credentials: 'same-origin' });
+  const result = await response.json().catch(() => ({})) as ApiResult;
+  if (!response.ok) throw new Error(result.error ?? 'internal_error');
+  return result;
+}
+
+function errorText(error: unknown) {
+  if (!(error instanceof Error)) return 'Something went wrong. Please try again.';
+  if (error.message === 'unauthorized') return 'Your admin session ended. Sign in again.';
+  if (error.message === 'rate_limited') return 'Too many attempts. Wait a little, then try again.';
+  if (error.message === 'not_found') return 'That license no longer exists.';
+  if (error.message === 'internal_error') return 'The server is not ready. Check its environment settings.';
+  return 'Could not reach the server. Check your connection and try again.';
+}
+
+function formatDate(value: string | null) {
+  if (!value) return '—';
+  return new Intl.DateTimeFormat(undefined, {
+    year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit',
+  }).format(new Date(value));
+}
+
+function localDateTime(value: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function formatRemaining(license: License, elapsedSeconds: number) {
+  if (license.plan === 'lifetime') return 'Lifetime';
+  if (!license.activated_at) return 'On activation';
+  const seconds = Math.max(0, (license.remaining_seconds ?? 0) - elapsedSeconds);
+  if (seconds <= 0) return 'Expired';
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor((seconds % 86400) / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (days) return `${days}d ${hours}h`;
+  if (hours) return `${hours}h ${minutes}m`;
+  return `${minutes}m ${seconds % 60}s`;
+}
+
+function statusColor(status: Status) {
+  return { active: 'teal', expired: 'orange', revoked: 'red', unactivated: 'gray' }[status];
+}
+
+function planLabel(value: string) {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function routeForKey(key: string) {
+  return `/api/admin/licenses/${encodeURIComponent(key)}`;
+}
+
+export default function App() {
+  const [authenticated, setAuthenticated] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [secret, setSecret] = useState('');
+  const [licenses, setLicenses] = useState<License[]>([]);
+  const [loadingLicenses, setLoadingLicenses] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string | null>('all');
+  const [planFilter, setPlanFilter] = useState<string | null>('all');
+  const [now, setNow] = useState(performance.now());
+  const [remainingSnapshotAt, setRemainingSnapshotAt] = useState(performance.now() / 1000);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [newPlan, setNewPlan] = useState<Plan>('trial');
+  const [newDuration, setNewDuration] = useState<number | string>(24);
+  const [createdKey, setCreatedKey] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState<License | null>(null);
+  const [draft, setDraft] = useState<EditDraft | null>(null);
+  const [extending, setExtending] = useState<License | null>(null);
+  const [extendHours, setExtendHours] = useState<number | string>(24);
+  const [extendBase, setExtendBase] = useState<'now' | 'expiry'>('expiry');
+  const [confirmAction, setConfirmAction] = useState<ConfirmAction>(null);
+  const [historyLicense, setHistoryLicense] = useState<License | null>(null);
+  const [history, setHistory] = useState<AuditEntry[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+
+  async function loadLicenses() {
+    setLoadingLicenses(true);
+    try {
+      const result = await requestJson('/api/admin/licenses');
+      setLicenses(result.licenses ?? []);
+      setRemainingSnapshotAt(performance.now() / 1000);
+      setError('');
+    } catch (loadError) {
+      setError(errorText(loadError));
+      if (loadError instanceof Error && loadError.message === 'unauthorized') setAuthenticated(false);
+    } finally {
+      setLoadingLicenses(false);
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    void requestJson('/api/admin/session')
+      .then((result) => { if (active) setAuthenticated(result.authenticated === true); })
+      .catch(() => { if (active) setAuthenticated(false); })
+      .finally(() => { if (active) setCheckingSession(false); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (authenticated) void loadLicenses();
+  }, [authenticated]);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(performance.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  async function signIn(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await requestJson('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ secret }),
+      });
+      setSecret('');
+      setAuthenticated(true);
+    } catch (loginError) {
+      setSecret('');
+      setError(errorText(loginError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signOut() {
+    setBusy(true);
+    try {
+      await requestJson('/api/admin/logout', { method: 'POST' });
+      setAuthenticated(false);
+      setLicenses([]);
+      setCreatedKey('');
+      setError('');
+    } catch (logoutError) {
+      setError(errorText(logoutError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function createLicense(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    setCreatedKey('');
+    try {
+      const result = await requestJson('/api/admin/licenses', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          plan: newPlan,
+          ...(newPlan === 'lifetime' ? {} : { duration_hours: Number(newDuration) }),
+        }),
+      });
+      setCreatedKey(result.license?.key ?? '');
+      setCopied(false);
+      setCreateOpen(false);
+      setNotice('License key created');
+      await loadLicenses();
+    } catch (createError) {
+      setError(errorText(createError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function openEdit(license: License) {
+    setEditing(license);
+    setDraft({
+      plan: license.plan,
+      duration_hours: license.duration_hours,
+      expires_at: localDateTime(license.expires_at),
+      revoked: license.revoked,
+      hwid: license.hwid ?? '',
+    });
+  }
+
+  async function saveEdit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing || !draft) return;
+    setBusy(true);
+    setError('');
+    try {
+      await requestJson(routeForKey(editing.key), {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          plan: draft.plan,
+          duration_hours: draft.plan === 'lifetime' ? 0 : Number(draft.duration_hours),
+          expires_at: draft.plan === 'lifetime' || !draft.expires_at
+            ? null
+            : new Date(draft.expires_at).toISOString(),
+          revoked: draft.revoked,
+          hwid: draft.hwid.trim() || null,
+        }),
+      });
+      setEditing(null);
+      setNotice('License updated and change recorded');
+      await loadLicenses();
+    } catch (editError) {
+      setError(errorText(editError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitExtend(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!extending) return;
+    setBusy(true);
+    setError('');
+    try {
+      await requestJson(`${routeForKey(extending.key)}/extend`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ hours: Number(extendHours), base: extendBase }),
+      });
+      setExtending(null);
+      setNotice('Time added and recorded in license history');
+      await loadLicenses();
+    } catch (extendError) {
+      setError(errorText(extendError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runConfirmedAction() {
+    if (!confirmAction) return;
+    setBusy(true);
+    setError('');
+    try {
+      await requestJson(`${routeForKey(confirmAction.license.key)}/${confirmAction.action}`, { method: 'POST' });
+      setNotice(confirmAction.action === 'revoke'
+        ? 'License revoked; the next validation will reject it'
+        : confirmAction.action === 'lifetime'
+          ? 'License is now lifetime; activation data was preserved'
+          : 'HWID cleared; activation and expiry were preserved');
+      setConfirmAction(null);
+      await loadLicenses();
+    } catch (actionError) {
+      setError(errorText(actionError));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function openHistory(license: License) {
+    setHistoryLicense(license);
+    setHistory([]);
+    setLoadingHistory(true);
+    try {
+      const result = await requestJson(`${routeForKey(license.key)}/history`);
+      setHistory(result.history ?? []);
+    } catch (historyError) {
+      setError(errorText(historyError));
+    } finally {
+      setLoadingHistory(false);
+    }
+  }
+
+  async function copyCreatedKey() {
+    try {
+      await navigator.clipboard.writeText(createdKey);
+      setCopied(true);
+    } catch {
+      setError('Clipboard access is unavailable. Select and copy the key manually.');
+    }
+  }
+
+  const visibleLicenses = licenses.filter((license) => {
+    const needle = search.trim().toLowerCase();
+    const matchesText = !needle || license.key.toLowerCase().includes(needle) ||
+      (license.hwid ?? '').toLowerCase().includes(needle);
+    return matchesText && (statusFilter === 'all' || license.status === statusFilter) &&
+      (planFilter === 'all' || license.plan === planFilter);
+  });
+  const stats = {
+    total: licenses.length,
+    active: licenses.filter((license) => license.status === 'active').length,
+    unactivated: licenses.filter((license) => license.status === 'unactivated').length,
+    revoked: licenses.filter((license) => license.status === 'revoked').length,
+  };
+
+  const rows = visibleLicenses.map((license) => (
+    <Table.Tr key={license.key}>
+      <Table.Td><span className="table-hwid">{license.hwid || 'Not bound'}</span></Table.Td>
+      <Table.Td><code className="table-key">{license.key}</code></Table.Td>
+      <Table.Td><span className={`plan-tag plan-${license.plan}`}>{planLabel(license.plan)}</span></Table.Td>
+      <Table.Td><Badge color={statusColor(license.status)} variant="light" size="sm">{planLabel(license.status)}</Badge></Table.Td>
+      <Table.Td className="date-cell">{formatDate(license.expires_at)}</Table.Td>
+      <Table.Td><span className={license.status === 'expired' ? 'remaining-expired' : 'remaining-cell'}>{formatRemaining(license, Math.floor(now / 1000 - remainingSnapshotAt))}</span></Table.Td>
+      <Table.Td className="date-cell">{formatDate(license.activated_at)}</Table.Td>
+      <Table.Td className="date-cell">{formatDate(license.last_seen_at)}</Table.Td>
+      <Table.Td>
+        <div className="row-actions">
+          <Tooltip label="Edit license"><ActionIcon variant="subtle" color="gray" aria-label="Edit license" onClick={() => openEdit(license)}><Pencil size={15} /></ActionIcon></Tooltip>
+          <Tooltip label="Extend time"><ActionIcon variant="subtle" color="teal" aria-label="Extend license" disabled={license.plan === 'lifetime'} onClick={() => { setExtending(license); setExtendHours(24); setExtendBase('expiry'); }}><Clock3 size={15} /></ActionIcon></Tooltip>
+          <Tooltip label="Set lifetime"><ActionIcon variant="subtle" color="orange" aria-label="Set lifetime" disabled={license.plan === 'lifetime'} onClick={() => setConfirmAction({ license, action: 'lifetime' })}><BadgeCheck size={16} /></ActionIcon></Tooltip>
+          <Tooltip label="Revoke"><ActionIcon variant="subtle" color="red" aria-label="Revoke license" disabled={license.revoked} onClick={() => setConfirmAction({ license, action: 'revoke' })}><ShieldCheck size={15} /></ActionIcon></Tooltip>
+          <Tooltip label="Reset HWID"><ActionIcon variant="subtle" color="gray" aria-label="Reset HWID" disabled={!license.hwid} onClick={() => setConfirmAction({ license, action: 'reset-hwid' })}><RefreshCcw size={15} /></ActionIcon></Tooltip>
+          <Tooltip label="View history"><ActionIcon variant="subtle" color="gray" aria-label="View license history" onClick={() => void openHistory(license)}><History size={15} /></ActionIcon></Tooltip>
+        </div>
+      </Table.Td>
+    </Table.Tr>
+  ));
+
+  return (
+    <div className="console-shell">
+      <aside className="sidebar">
+        <a className="brand" href="/" aria-label="License Studio home">
+          <span className="brand-mark"><KeyRound size={19} strokeWidth={2.2} /></span>
+          <span className="brand-name">license<span>studio</span></span>
+        </a>
+        <div className="side-section-label">WORKSPACE</div>
+        <div className="side-link is-active"><KeyRound size={17} /><span>License keys</span><span className="active-indicator" /></div>
+        <div className="sidebar-bottom">
+          <div className="side-rule" />
+          <div className="secure-note"><ShieldCheck size={17} /><span>Private by design</span></div>
+          <div className="sidebar-caption">ADMIN CONSOLE <span>v1.0</span></div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>License keys</strong></div>
+          <div className="topbar-right">
+            <div className="connection-state"><span className="status-dot" /> Secure console</div>
+            {authenticated && <Button variant="subtle" color="gray" size="compact-sm" leftSection={<LogOut size={15} />} onClick={signOut} disabled={busy} className="signout-button">Sign out</Button>}
+          </div>
+        </header>
+
+        {checkingSession ? (
+          <section className="loading-view" aria-live="polite"><div className="loading-mark"><KeyRound size={22} /></div><Text size="sm" c="dimmed">Checking secure session...</Text></section>
+        ) : !authenticated ? (
+          <section className="login-view">
+            <div className="login-copy">
+              <div className="eyebrow"><span className="eyebrow-line" /> CONTROL ROOM</div>
+              <Title order={1}>Good keys.<br /><em>Good control.</em></Title>
+              <Text className="login-description">Manage device-bound licenses, expiry, and access history from one private console.</Text>
+              <div className="login-promise"><ShieldCheck size={17} /><span>Encrypted session · 8 hour access</span></div>
+            </div>
+            <Card className="login-panel" padding="xl" radius="md" withBorder>
+              <div className="panel-icon"><KeyRound size={20} /></div>
+              <Text className="form-kicker">ADMIN ACCESS</Text>
+              <Title order={2}>Sign in to continue</Title>
+              <Text className="panel-description">Use your server admin secret to start a private session.</Text>
+              <form onSubmit={signIn}><Stack gap="md">
+                <PasswordInput label="Admin secret" placeholder="Enter your admin secret" value={secret} onChange={(event) => setSecret(event.currentTarget.value)} autoComplete="current-password" required autoFocus />
+                {error && <Alert color="red" icon={<X size={16} />} className="form-alert">{error}</Alert>}
+                <Button type="submit" loading={busy} rightSection={<ArrowUpRight size={17} />} fullWidth>Open console</Button>
+              </Stack></form>
+              <div className="login-footnote"><ShieldCheck size={14} /> Secret is never stored in this browser</div>
+            </Card>
+          </section>
+        ) : (
+          <section className="management-view">
+            <div className="page-heading">
+              <div>
+                <div className="eyebrow"><span className="eyebrow-line" /> LICENSE OPERATIONS</div>
+                <Title order={1}>License management</Title>
+                <Text className="page-subtitle">Track activation, access, and expiry for every key.</Text>
+              </div>
+              <Button leftSection={<Plus size={16} />} onClick={() => { setNewPlan('trial'); setNewDuration(24); setCreateOpen(true); }}>Create license</Button>
+            </div>
+
+            {error && <Alert color="red" icon={<X size={16} />} withCloseButton onClose={() => setError('')} className="management-alert">{error}</Alert>}
+            {notice && <Alert color="teal" icon={<Check size={16} />} withCloseButton onClose={() => setNotice('')} className="management-alert">{notice}</Alert>}
+
+            <div className="stats-strip">
+              <div><small>ALL LICENSES</small><strong>{stats.total}</strong></div>
+              <div><small>ACTIVE</small><strong className="stat-active">{stats.active}</strong></div>
+              <div><small>UNACTIVATED</small><strong>{stats.unactivated}</strong></div>
+              <div><small>REVOKED</small><strong className="stat-revoked">{stats.revoked}</strong></div>
+            </div>
+
+            <Card className="table-panel" padding={0} radius="md" withBorder>
+              <div className="table-toolbar">
+                <div><Text className="form-kicker">KEY INVENTORY</Text><Title order={2}>Licenses <span className="result-count">{visibleLicenses.length}</span></Title></div>
+                <div className="filters">
+                  <TextInput leftSection={<Search size={15} />} placeholder="Search HWID or key" value={search} onChange={(event) => setSearch(event.currentTarget.value)} aria-label="Search licenses" />
+                  <Select aria-label="Filter by status" value={statusFilter} onChange={setStatusFilter} data={[{ value: 'all', label: 'All status' }, { value: 'active', label: 'Active' }, { value: 'unactivated', label: 'Unactivated' }, { value: 'expired', label: 'Expired' }, { value: 'revoked', label: 'Revoked' }]} allowDeselect={false} />
+                  <Select aria-label="Filter by plan" value={planFilter} onChange={setPlanFilter} data={[{ value: 'all', label: 'All plans' }, ...planOptions]} allowDeselect={false} />
+                </div>
+              </div>
+              <div className="table-scroll">
+                <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="md" className="license-table">
+                  <Table.Thead><Table.Tr>
+                    <Table.Th>HWID</Table.Th><Table.Th>KEY</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>STATUS</Table.Th>
+                    <Table.Th>EXPIRES AT</Table.Th><Table.Th>REMAINING</Table.Th><Table.Th>ACTIVATED AT</Table.Th>
+                    <Table.Th>LAST SEEN</Table.Th><Table.Th>ACTIONS</Table.Th>
+                  </Table.Tr></Table.Thead>
+                  <Table.Tbody>
+                    {rows.length ? rows : <Table.Tr><Table.Td colSpan={9}>
+                      <div className="empty-state">
+                        {loadingLicenses ? <FileClock size={23} /> : <KeyRound size={23} />}
+                        <strong>{loadingLicenses ? 'Loading licenses' : licenses.length ? 'No matching licenses' : 'No licenses yet'}</strong>
+                        <span>{licenses.length ? 'Try another search or filter.' : 'Create the first key to start managing access.'}</span>
+                      </div>
+                    </Table.Td></Table.Tr>}
+                  </Table.Tbody>
+                </Table>
+              </div>
+              <div className="table-footer"><span><span className="table-live-dot" /> Live remaining time</span><Button variant="subtle" size="compact-sm" leftSection={<RefreshCcw size={14} />} onClick={() => void loadLicenses()} loading={loadingLicenses}>Refresh</Button></div>
+            </Card>
+
+            {createdKey && <div className="created-banner"><span className="success-mark"><Check size={16} /></span><div><strong>New key created</strong><small>Copy it now; the full key is shown only in this session.</small></div><code>{createdKey}</code><Button variant="light" color="teal" size="compact-sm" leftSection={copied ? <Check size={14} /> : <Copy size={14} />} onClick={() => void copyCreatedKey()}>{copied ? 'Copied' : 'Copy key'}</Button><ActionIcon variant="subtle" color="gray" aria-label="Dismiss created key" onClick={() => setCreatedKey('')}><X size={15} /></ActionIcon></div>}
+          </section>
+        )}
+      </main>
+
+      <Modal opened={createOpen} onClose={() => setCreateOpen(false)} closeButtonProps={{ 'aria-label': 'Close dialog' }} title="Create license" centered>
+        <form onSubmit={createLicense}><Stack gap="md">
+          <Select label="Plan" value={newPlan} onChange={(value) => {
+            if (!value) return;
+            const nextPlan = value as Plan;
+            setNewPlan(nextPlan);
+            if (nextPlan !== 'lifetime') setNewDuration(planDefaults[nextPlan]);
+          }} data={planOptions} allowDeselect={false} />
+          {newPlan !== 'lifetime' && <>
+            <NumberInput label="Duration" description="Trial time starts on first activation." value={newDuration} onChange={setNewDuration} min={1} max={876000} allowDecimal={false} suffix=" hours" required />
+            <div className="duration-presets">
+              {[['1h', 1], ['1d', 24], ['3d', 72], ['1w', 168], ['1m', 720]].map(([label, hours]) => <Button key={label} type="button" size="compact-sm" variant={newDuration === hours ? 'light' : 'default'} onClick={() => setNewDuration(Number(hours))}>{label}</Button>)}
+            </div>
+          </>}
+          {error && <Alert color="red" icon={<X size={16} />}>{error}</Alert>}
+          <Button type="submit" loading={busy} leftSection={<KeyRound size={16} />}>Create key</Button>
+        </Stack></form>
+      </Modal>
+
+      <Modal opened={Boolean(editing)} onClose={() => setEditing(null)} closeButtonProps={{ 'aria-label': 'Close dialog' }} title="Edit license" centered>
+        {editing && draft && <form onSubmit={saveEdit}><Stack gap="md">
+          <TextInput label="Key" value={editing.key} readOnly />
+          <Select label="Plan" value={draft.plan} onChange={(value) => {
+            if (!value) return;
+            const plan = value as Plan;
+            setDraft({
+              ...draft,
+              plan,
+              duration_hours: planDefaults[plan],
+              expires_at: plan === 'lifetime'
+                ? ''
+                : plan !== draft.plan
+                  ? editing.activated_at
+                    ? localDateTime(new Date(Date.now() + planDefaults[plan] * 3600000).toISOString())
+                    : ''
+                  : draft.expires_at,
+            });
+          }} data={planOptions} allowDeselect={false} />
+          {draft.plan !== 'lifetime' && <>
+            <NumberInput label="Duration" value={draft.duration_hours} onChange={(value) => setDraft({ ...draft, duration_hours: value })} min={1} max={876000} allowDecimal={false} suffix=" hours" required />
+            <TextInput label="Expiry" type="datetime-local" value={draft.expires_at} onChange={(event) => setDraft({ ...draft, expires_at: event.currentTarget.value })} />
+          </>}
+          <TextInput label="HWID" placeholder="Unbound" value={draft.hwid} onChange={(event) => setDraft({ ...draft, hwid: event.currentTarget.value })} />
+          <Switch label="Revoked" checked={draft.revoked} onChange={(event) => setDraft({ ...draft, revoked: event.currentTarget.checked })} color="red" />
+          {error && <Alert color="red" icon={<X size={16} />}>{error}</Alert>}
+          <Button type="submit" loading={busy} leftSection={<Pencil size={15} />}>Save changes</Button>
+        </Stack></form>}
+      </Modal>
+
+      <Modal opened={Boolean(extending)} onClose={() => setExtending(null)} closeButtonProps={{ 'aria-label': 'Close dialog' }} title="Extend license" centered>
+        {extending && <form onSubmit={submitExtend}><Stack gap="md">
+          <Text size="sm" c="dimmed">{extending.key}</Text>
+          {extending.activated_at ? <Text size="sm">Current expiry: <strong>{formatDate(extending.expires_at)}</strong></Text> : <Alert color="teal" icon={<Clock3 size={16} />}>This key is unactivated. Added hours increase its duration; its countdown still begins on first activation.</Alert>}
+          <NumberInput label="Add time" value={extendHours} onChange={setExtendHours} min={1} max={876000} allowDecimal={false} suffix=" hours" required />
+          {extending.activated_at && <Select label="Calculate from" value={extendBase} onChange={(value) => setExtendBase(value === 'now' ? 'now' : 'expiry')} data={[{ value: 'expiry', label: 'Current expiry (even if expired)' }, { value: 'now', label: 'Now' }]} allowDeselect={false} />}
+          {error && <Alert color="red" icon={<X size={16} />}>{error}</Alert>}
+          <Button type="submit" loading={busy} leftSection={<Clock3 size={16} />}>Add time and record</Button>
+        </Stack></form>}
+      </Modal>
+
+      <Modal opened={Boolean(confirmAction)} onClose={() => setConfirmAction(null)} closeButtonProps={{ 'aria-label': 'Close dialog' }} title={confirmAction?.action === 'revoke' ? 'Revoke license?' : confirmAction?.action === 'lifetime' ? 'Set lifetime?' : 'Reset HWID?'} centered>
+        {confirmAction && <Stack gap="md">
+          <Text size="sm">{confirmAction.action === 'revoke'
+            ? 'The next validation request will reject this license.'
+            : confirmAction.action === 'lifetime'
+              ? 'Expiry will be removed. Existing HWID and activation timestamps stay unchanged.'
+              : 'The device binding will be cleared. Trial expiry and activation will not be reset.'}</Text>
+          <TextInput label="License key" value={confirmAction.license.key} readOnly />
+          <Group justify="flex-end"><Button variant="default" onClick={() => setConfirmAction(null)}>Cancel</Button><Button color={confirmAction.action === 'revoke' ? 'red' : 'teal'} loading={busy} onClick={() => void runConfirmedAction()}>Confirm</Button></Group>
+        </Stack>}
+      </Modal>
+
+      <Modal opened={Boolean(historyLicense)} onClose={() => setHistoryLicense(null)} closeButtonProps={{ 'aria-label': 'Close dialog' }} title="License history" centered size="lg">
+        {historyLicense && <Stack gap="sm">
+          <Text size="sm" c="dimmed">{historyLicense.key}</Text>
+          {loadingHistory ? <Text size="sm" c="dimmed">Loading history...</Text> : history.length ? history.map((entry) => <Card key={entry.id} className="history-entry" padding="sm" withBorder>
+            <Group justify="space-between" align="flex-start"><div><Badge variant="light" color="teal">{entry.action.replace('_', ' ')}</Badge><Text size="xs" c="dimmed" mt={5}>by {entry.actor}</Text></div><Text size="xs" c="dimmed">{formatDate(entry.created_at)}</Text></Group>
+            <pre>{JSON.stringify(entry.changes, null, 2)}</pre>
+          </Card>) : <div className="empty-state"><FileClock size={22} /><strong>No changes recorded</strong><span>License events will appear here.</span></div>}
+        </Stack>}
+      </Modal>
+    </div>
+  );
+}
