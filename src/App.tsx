@@ -83,11 +83,7 @@ const planOptions = [
   { value: 'lifetime', label: 'Lifetime' },
 ];
 const planDefaults: Record<Plan, number> = {
-<<<<<<< HEAD
   trial: 72,
-=======
-  trial: 24,
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
   hour: 1,
   day: 24,
   week: 168,
@@ -165,11 +161,7 @@ export default function App() {
   const [remainingSnapshotAt, setRemainingSnapshotAt] = useState(performance.now() / 1000);
   const [createOpen, setCreateOpen] = useState(false);
   const [newPlan, setNewPlan] = useState<Plan>('trial');
-<<<<<<< HEAD
   const [newDuration, setNewDuration] = useState<number | string>(72);
-=======
-  const [newDuration, setNewDuration] = useState<number | string>(24);
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
   const [createdKey, setCreatedKey] = useState('');
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState<License | null>(null);
@@ -473,11 +465,7 @@ export default function App() {
                 <Title order={1}>License management</Title>
                 <Text className="page-subtitle">Track activation, access, and expiry for every key.</Text>
               </div>
-<<<<<<< HEAD
               <Button leftSection={<Plus size={16} />} onClick={() => { setNewPlan('trial'); setNewDuration(72); setCreateOpen(true); }}>Create license</Button>
-=======
-              <Button leftSection={<Plus size={16} />} onClick={() => { setNewPlan('trial'); setNewDuration(24); setCreateOpen(true); }}>Create license</Button>
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
             </div>
 
             {error && <Alert color="red" icon={<X size={16} />} withCloseButton onClose={() => setError('')} className="management-alert">{error}</Alert>}

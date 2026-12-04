@@ -1,8 +1,4 @@
-<<<<<<< HEAD
 import { generateKeyPairSync, verify } from 'node:crypto';
-=======
-import { createHmac } from 'node:crypto';
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
 import { describe, expect, it, vi } from 'vitest';
 import {
   createAdminLicenseHandlers,
@@ -13,12 +9,8 @@ import {
   type LicenseClient,
 } from '../api/_lib/license.js';
 
-<<<<<<< HEAD
 const signingKeys = generateKeyPairSync('ed25519');
 const signingPrivateKey = signingKeys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
-=======
-const signingSecret = 'test-signing-secret';
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
 
 function responseHarness() {
   const result: { status?: number; body?: Record<string, unknown>; headers: Record<string, string> } = {
@@ -57,11 +49,7 @@ const activeTrial = {
 describe('license API handlers', () => {
   it('activates only through the atomic database RPC and signs license claims', async () => {
     const client = clientWithRpc({ valid: true, license: activeTrial });
-<<<<<<< HEAD
     const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey } });
-=======
-    const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_SECRET: signingSecret } });
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
     const { response, result } = responseHarness();
 
     await handlers.activate(request('POST', { key: 'trial-key', hwid: 'device-a' }), response);
@@ -70,7 +58,6 @@ describe('license API handlers', () => {
       p_key: 'trial-key', p_hwid: 'device-a',
     });
     expect(result.status).toBe(200);
-<<<<<<< HEAD
     expect(result.body).toMatchObject({
       valid: true,
       key: 'trial-key',
@@ -87,21 +74,11 @@ describe('license API handlers', () => {
       signingKeys.publicKey,
       Buffer.from(String(result.body?.signature), 'base64'),
     )).toBe(true);
-=======
-    expect(result.body).toMatchObject({ valid: true, plan: 'trial', expires_at: activeTrial.expires_at });
-    expect(result.body?.signature).toBe(createHmac('sha256', signingSecret)
-      .update(JSON.stringify(['trial-key', 'device-a', 'trial', activeTrial.expires_at]))
-      .digest('hex'));
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
   });
 
   it('returns invalid for an unbound or differently bound license as decided by the database', async () => {
     const client = clientWithRpc({ valid: false });
-<<<<<<< HEAD
     const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey } });
-=======
-    const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_SECRET: signingSecret } });
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
     const { response, result } = responseHarness();
 
     await handlers.activate(request('POST', { key: 'trial-key', hwid: 'device-b' }), response);
@@ -111,11 +88,7 @@ describe('license API handlers', () => {
 
   it('validates without requesting any activation or renewal operation', async () => {
     const client = clientWithRpc({ valid: true, license: activeTrial });
-<<<<<<< HEAD
     const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey } });
-=======
-    const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_SECRET: signingSecret } });
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
     const { response, result } = responseHarness();
 
     await handlers.validate(request('POST', { key: 'trial-key', hwid: 'device-a' }), response);
@@ -124,7 +97,6 @@ describe('license API handlers', () => {
     expect(client.rpc).toHaveBeenCalledWith('validate_license', {
       p_key: 'trial-key', p_hwid: 'device-a',
     });
-<<<<<<< HEAD
     expect(result.body).toMatchObject({ valid: true, key: 'trial-key', hwid: 'device-a' });
   });
 
@@ -150,19 +122,12 @@ describe('license API handlers', () => {
     expect(JSON.stringify(entry)).not.toContain('private-test-key');
     expect(JSON.stringify(entry)).not.toContain('private-test-hwid');
     log.mockRestore();
-=======
-    expect(result.body?.valid).toBe(true);
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
   });
 
   it('marks lifetime licenses and rejects invalid methods and malformed bodies', async () => {
     const lifetime = { ...activeTrial, plan: 'lifetime' as const, expires_at: null };
     const client = clientWithRpc({ valid: true, license: lifetime });
-<<<<<<< HEAD
     const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey } });
-=======
-    const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_SECRET: signingSecret } });
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
     const first = responseHarness();
     await handlers.validate(request('POST', { key: 'trial-key', hwid: 'device-a' }), first.response);
     expect(first.result.body).toMatchObject({ valid: true, lifetime: true, expires_at: null });
@@ -348,11 +313,7 @@ describe('license API handlers', () => {
     const client = clientWithRpc({ valid: false });
     const handlers = createLicenseHandlers({
       client,
-<<<<<<< HEAD
       env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey },
-=======
-      env: { LICENSE_SIGNING_SECRET: signingSecret },
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
       rateLimiter: limiter,
     });
     const { response, result } = responseHarness();

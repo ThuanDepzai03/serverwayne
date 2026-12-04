@@ -3,9 +3,6 @@ node_modules/
 .env
 .env.*
 !.env.example
-<<<<<<< HEAD
 brocheck.txt
-=======
->>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
 coverage/
 dist/
