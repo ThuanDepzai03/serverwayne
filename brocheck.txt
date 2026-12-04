@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 SUPABASE_URL
 https://uxarlxvjblidspthiodh.supabase.co
 Service Role Key
@@ -9,3 +10,13 @@ MCowBQYDK2VwAyEAuE6EHWQeTHQmnJvQwKLlOnvOW7y0CMNtemysr+ni2Ws=
 -----END PUBLIC KEY-----
 LICENSE_SIGNING_PRIVATE_KEY
 <PRIVATE: stored only in .env.local; never copy into C++ or share>
+=======
+https://uxarlxvjblidspthiodh.supabase.co
+Service Role Key
+sb_secret_ZIw8cvr5wsSfvKG-o2ffiA_xqwe3QYD
+
+LICENSE_SIGNING_SECRET 1 
+j3h3PiqnRgfD7jQbAaxSGbxQNgFRsru4rpn_3PIP9jo
+LICENSE_SIGNING_SECRET 2
+DSKoQVqB0j-ewEWsae9qiQMjszTZPAyI2vtti2xgz1M
+>>>>>>> 8888fd3ccdf46cd4f308804c2772be1cad711d85
