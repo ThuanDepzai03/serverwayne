@@ -6,7 +6,7 @@ TypeScript API routes for Vercel with Supabase PostgreSQL storage. All database 
 
 1. Install dependencies with `npm install`.
 2. Copy `.env.example` to `.env.local` and set the server-side values. Set `LICENSE_SIGNING_PRIVATE_KEY` to an Ed25519 PKCS#8 private key and generate `ADMIN_SECRET` with a cryptographically secure random generator; do not commit actual values.
-3. Apply the migrations in order: `20261205000000_create_licenses.sql`, then `20261205010000_license_management.sql`.
+3. Apply the migrations in order: `20261205000000_create_licenses.sql`, `20261205010000_license_management.sql`, then `20261205020000_rebuild_license_rpcs.sql`.
 4. Configure the same variables in Vercel Project Settings before deploying. This project has not been deployed.
 
 Run the admin UI locally with `npm run dev`. The Vite page uses the same-origin `/api/admin/*` routes; use Vercel's local function runtime with the environment configured to exercise the API end to end. Build the static UI with `npm run build`.
