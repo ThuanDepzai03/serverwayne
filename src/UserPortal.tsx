@@ -83,19 +83,19 @@ type ApiResult = Record<string, unknown> & {
 const adminTelegramUrl = 'https://t.me/+enKquWNQbLI1ZDE1';
 
 const plans = [
-  { code: 'day', name: '1 ngày', duration: '24 giờ', price: 5000 },
-  { code: 'month', name: '1 tháng', duration: '30 ngày', price: 60000 },
-  { code: 'three_months', name: '3 tháng', duration: '90 ngày', price: 120000, featured: true },
-  { code: 'lifetime', name: 'Lifetime', duration: 'Không giới hạn', price: 250000 },
+  { code: 'day', name: '1 day', duration: '24 hours', price: 5000 },
+  { code: 'month', name: '1 month', duration: '30 days', price: 60000 },
+  { code: 'three_months', name: '3 months', duration: '90 days', price: 120000, featured: true },
+  { code: 'lifetime', name: 'Lifetime', duration: 'Unlimited', price: 250000 },
 ] as const;
 
 function formatPrice(value: number) {
-  return new Intl.NumberFormat('vi-VN').format(value) + 'đ';
+  return `${new Intl.NumberFormat('en-US').format(value)} VND`;
 }
 
 function formatDate(value: string | null) {
-  if (!value) return 'Chưa kích hoạt';
-  return new Intl.DateTimeFormat('vi-VN', {
+  if (!value) return 'Not activated';
+  return new Intl.DateTimeFormat('en-US', {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(value));
@@ -103,22 +103,22 @@ function formatDate(value: string | null) {
 
 function readableError(code: string | undefined) {
   const messages: Record<string, string> = {
-    unauthorized: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-    license_ineligible: 'License này chưa đủ điều kiện nhận thưởng.',
-    already_claimed: 'Tài khoản, thiết bị hoặc license này đã nhận thưởng từ link.',
-    owner_cannot_claim: 'Bạn không thể tự nhận thưởng từ link của mình.',
-    claim_limit_reached: 'Link đã đủ số lượt nhận thưởng.',
-    bonus_limit_reached: 'License đã đạt giới hạn thưởng tối đa 30 ngày.',
-    share_unavailable: 'Link đã hết hạn hoặc không còn lượt nhận.',
-    license_inactive: 'License không hoạt động, đã hết hạn hoặc đã bị thu hồi.',
-    license_unavailable: 'Không tìm thấy license thuộc tài khoản này.',
-    activation_code_unavailable: 'Mã kích hoạt đã hết hạn hoặc đã được sử dụng.',
-    device_limit: 'License đã đạt giới hạn số thiết bị.',
-    rate_limit_unavailable: 'Tạm thời chưa thể tạo link kích hoạt. Vui lòng liên hệ admin.',
-    rate_limited: 'Bạn thao tác quá nhanh. Vui lòng chờ một chút.',
-    internal_error: 'Đã có lỗi máy chủ. Vui lòng thử lại sau.',
+    unauthorized: 'Your session has expired. Please sign in again.',
+    license_ineligible: 'This license is not eligible for the reward.',
+    already_claimed: 'This account, device, or license has already claimed this link.',
+    owner_cannot_claim: 'You cannot claim your own share link.',
+    claim_limit_reached: 'This share link has reached its claim limit.',
+    bonus_limit_reached: 'This license has reached the 30-day bonus limit.',
+    share_unavailable: 'This share link has expired or reached its claim limit.',
+    license_inactive: 'This license is inactive, expired, or revoked.',
+    license_unavailable: 'No license was found for this account.',
+    activation_code_unavailable: 'This activation code has expired or was already used.',
+    device_limit: 'This license has reached its device limit.',
+    rate_limit_unavailable: 'Activation links are temporarily unavailable. Please contact the admin.',
+    rate_limited: 'You are doing that too quickly. Please wait a moment.',
+    internal_error: 'A server error occurred. Please try again later.',
   };
-  return code ? messages[code] ?? 'Không thể hoàn tất yêu cầu.' : 'Không thể kết nối tới máy chủ.';
+  return code ? messages[code] ?? 'The request could not be completed.' : 'Could not connect to the server.';
 }
 
 async function apiRequest(
@@ -184,7 +184,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
   useEffect(() => {
     if (!supabase) {
       setSessionReady(true);
-      setError('Thiếu cấu hình Supabase Auth. Admin cần cấu hình VITE_SUPABASE_URL và VITE_SUPABASE_ANON_KEY.');
+      setError('Supabase Auth is not configured. An admin must set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY.');
       return;
     }
 
@@ -241,14 +241,14 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         return result;
       })
       .then((result) => { if (active) setPublicShare(result); })
-      .catch(() => { if (active) setError('Link không tồn tại hoặc đã hết hạn.'); });
+      .catch(() => { if (active) setError('This link does not exist or has expired.'); });
     return () => { active = false; };
   }, [code, page]);
 
   async function submitAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase) {
-      setError('Supabase Auth chưa được cấu hình.');
+      setError('Supabase Auth is not configured.');
       return;
     }
     setLoading(true);
@@ -258,7 +258,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
     try {
       if (page === 'register') {
         if (password !== confirmPassword) {
-          setError('Mật khẩu xác nhận chưa khớp.');
+          setError('The passwords do not match.');
           return;
         }
         const returnTo = new URLSearchParams(window.location.search).get('returnTo');
@@ -274,7 +274,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
           return;
         }
         setCanResendConfirmation(true);
-        setNotice('Supabase đã nhận yêu cầu. Nếu email chưa xác minh, thư sẽ được gửi; nếu đã có tài khoản, hãy đăng nhập hoặc đặt lại mật khẩu.');
+        setNotice('Supabase received your request. Check your email to verify your account, or sign in or reset your password if you already have one.');
       } else {
         const { error: authError } = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -285,7 +285,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         window.location.assign(isInternalPath(returnTo) ? returnTo : '/dashboard');
       }
     } catch (authError) {
-      setError(authError instanceof Error ? authError.message : 'Không thể xác thực tài khoản.');
+      setError(authError instanceof Error ? authError.message : 'Could not authenticate your account.');
     } finally {
       setLoading(false);
     }
@@ -305,9 +305,9 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         options: { emailRedirectTo: `${window.location.origin}${redirect}` },
       });
       if (resendError) throw resendError;
-      setNotice('Nếu email chưa xác minh, hướng dẫn xác minh sẽ được gửi. Hãy kiểm tra cả thư mục Spam.');
+      setNotice('If your email is not verified, instructions will be sent. Check your spam folder too.');
     } catch (resendError) {
-      setError(resendError instanceof Error ? resendError.message : 'Không thể gửi lại email xác minh.');
+      setError(resendError instanceof Error ? resendError.message : 'Could not resend the verification email.');
     } finally {
       setLoading(false);
     }
@@ -315,11 +315,11 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
 
   async function resetPassword() {
     if (!supabase) {
-      setError('Supabase Auth chưa được cấu hình.');
+      setError('Supabase Auth is not configured.');
       return;
     }
     if (!email.trim()) {
-      setError('Nhập email để nhận liên kết đặt lại mật khẩu.');
+      setError('Enter your email to receive a password reset link.');
       return;
     }
     setLoading(true);
@@ -329,9 +329,9 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         redirectTo: `${window.location.origin}/reset-password`,
       });
       if (authError) throw authError;
-      setNotice('Nếu email tồn tại, hướng dẫn đặt lại mật khẩu sẽ được gửi tới hộp thư.');
+      setNotice('If the email exists, password reset instructions will be sent to your inbox.');
     } catch (resetError) {
-      setError(resetError instanceof Error ? resetError.message : 'Không thể gửi email đặt lại mật khẩu.');
+      setError(resetError instanceof Error ? resetError.message : 'Could not send the password reset email.');
     } finally {
       setLoading(false);
     }
@@ -340,11 +340,11 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
   async function submitPasswordReset(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase) {
-      setError('Supabase Auth chưa được cấu hình.');
+      setError('Supabase Auth is not configured.');
       return;
     }
     if (newPassword !== confirmNewPassword) {
-      setError('Mật khẩu xác nhận chưa khớp.');
+      setError('The passwords do not match.');
       return;
     }
     setLoading(true);
@@ -354,7 +354,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
       if (updateError) throw updateError;
       window.location.assign('/dashboard');
     } catch (updateError) {
-      setError(updateError instanceof Error ? updateError.message : 'Không thể cập nhật mật khẩu.');
+      setError(updateError instanceof Error ? updateError.message : 'Could not update your password.');
     } finally {
       setLoading(false);
     }
@@ -392,8 +392,8 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         orders: [order, ...current.orders.filter((existingOrder) => existingOrder.id !== order.id)],
       }));
       setNotice(result.payment
-        ? 'Đơn mua đã được tạo. Hoàn tất thanh toán theo thông tin bên dưới.'
-        : 'Đã gửi yêu cầu mua key cho admin. Liên hệ qua Telegram để thanh toán và kích hoạt.');
+        ? 'Your order has been created. Complete payment using the details below.'
+        : 'Your purchase request has been sent to the admin. Contact them on Telegram to pay and activate your license.');
       setActiveTab(result.payment ? 'purchase' : 'licenses');
     } catch (orderError) {
       setError(readableError(orderError instanceof Error ? orderError.message : undefined));
@@ -414,12 +414,12 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
       });
       setLicenseKeyInput('');
       await refreshDashboard();
-      setNotice('Đã liên kết license vào tài khoản.');
+      setNotice('License linked to your account.');
     } catch (linkError) {
       const code = linkError instanceof Error ? linkError.message : undefined;
       setError(code === 'license_already_linked'
-        ? 'License này đã được liên kết với một tài khoản khác.'
-        : code === 'not_found' ? 'Không tìm thấy license key.' : readableError(code));
+        ? 'This license is already linked to another account.'
+        : code === 'not_found' ? 'License key not found.' : readableError(code));
     } finally {
       setLoading(false);
     }
@@ -440,7 +440,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
     if (!session) return;
     const license = dashboard.licenses.find((entry) => entry.license_id === licenseId);
     if (!license || license.status !== 'active') {
-      setError('Chỉ có thể khởi động tool với license đang hoạt động.');
+      setError('You can only launch the tool with an active license.');
       return;
     }
 
@@ -456,7 +456,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
       if (typeof result.code !== 'string') throw new Error('internal_error');
       const codeValue = result.code;
       setActivationCode(codeValue);
-      setNotice('Đang mở Wayne External. Mã chỉ dùng một lần và hết hạn sau 5 phút.');
+      setNotice('Opening Wayne External. This one-time code expires in 5 minutes.');
       window.setTimeout(() => {
         setActivationCode((current) => current === codeValue ? '' : current);
       }, 5 * 60 * 1000);
@@ -479,7 +479,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         body: JSON.stringify({ license_id: licenseId }),
       });
       await refreshDashboard();
-      setNotice('Đã tạo link chia sẻ. Link có hiệu lực 24 giờ, tối đa 10 lượt nhận.');
+      setNotice('Share link created. It is valid for 24 hours and allows up to 10 claims.');
     } catch (shareError) {
       setError(readableError(shareError instanceof Error ? shareError.message : undefined));
     } finally {
@@ -498,7 +498,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         body: JSON.stringify({ code: codeValue.trim(), license_id: claimLicenseId }),
       });
       await refreshDashboard();
-      setNotice('Đã cộng thêm 3 ngày vào license trial.');
+      setNotice('Three days have been added to the trial license.');
       setActiveTab('licenses');
     } catch (claimError) {
       setError(readableError(claimError instanceof Error ? claimError.message : undefined));
@@ -513,12 +513,12 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
       setCopied(label);
       window.setTimeout(() => setCopied(''), 1800);
     } catch {
-      setError('Không thể sao chép tự động. Hãy chọn và sao chép nội dung thủ công.');
+      setError('Could not copy automatically. Select and copy the text manually.');
     }
   }
 
   if (page === 'dashboard' && (!sessionReady || !session)) {
-    return <div className="portal-loading"><span className="portal-spinner" /> Đang kiểm tra phiên...</div>;
+    return <div className="portal-loading"><span className="portal-spinner" /> Checking your session...</div>;
   }
 
   if (page === 'login' || page === 'register') {
@@ -532,31 +532,31 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         <section className="portal-auth-layout">
           <div className="portal-auth-story">
             <div className="portal-label"><span /> WAYNE COMMUNITY</div>
-            <h1>{isRegister ? <>Bắt đầu từ<br /><em>đây.</em></> : <>Chào mừng<br /><em>trở lại.</em></>}</h1>
-            <p>Đăng nhập để quản lý license và tài khoản Wayne của bạn.</p>
+            <h1>{isRegister ? <>Start<br /><em>here.</em></> : <>Welcome<br /><em>back.</em></>}</h1>
+            <p>Sign in to manage your Wayne licenses and account.</p>
             <div className="portal-auth-mark"><img src="/wayne-purple-ribbon-logo.png" alt="Wayne External" /></div>
           </div>
           <section className="portal-auth-card">
             <div className="portal-auth-icon"><UserRound size={20} /></div>
-            <span className="portal-kicker">{isRegister ? 'TẠO TÀI KHOẢN' : 'TÀI KHOẢN WAYNE'}</span>
-            <h2>{isRegister ? 'Đăng ký' : 'Đăng nhập'}</h2>
+            <span className="portal-kicker">{isRegister ? 'CREATE ACCOUNT' : 'WAYNE ACCOUNT'}</span>
+            <h2>{isRegister ? 'Create account' : 'Sign in'}</h2>
             <p className="portal-auth-help">
-              {isRegister ? 'Tạo tài khoản bằng email của bạn. Cần xác minh email trước khi sử dụng dashboard.' : 'Nhập thông tin tài khoản để tiếp tục.'}
+              {isRegister ? 'Create an account with your email. Verify your email before using the dashboard.' : 'Enter your account details to continue.'}
             </p>
             <form onSubmit={(event) => void submitAuth(event)} className="portal-form">
               <label>Email
                 <input type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.currentTarget.value)} placeholder="you@example.com" required />
               </label>
-              <label>Mật khẩu
+              <label>Password
                 <input type="password" autoComplete={isRegister ? 'new-password' : 'current-password'} value={password} onChange={(event) => setPassword(event.currentTarget.value)} minLength={8} required />
               </label>
-              {isRegister && <label>Xác nhận mật khẩu
+              {isRegister && <label>Confirm password
                 <input type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.currentTarget.value)} minLength={8} required />
               </label>}
               {error && <div className="portal-alert portal-alert-error"><X size={15} />{error}</div>}
               {notice && <div className="portal-alert portal-alert-success"><Check size={15} />{notice}</div>}
               <button className="portal-submit" type="submit" disabled={loading || !supabase}>
-                {loading ? 'Đang xử lý…' : isRegister ? 'Tạo tài khoản' : 'Đăng nhập'} <ArrowRight size={16} />
+                {loading ? 'Processing…' : isRegister ? 'Create account' : 'Sign in'} <ArrowRight size={16} />
               </button>
             </form>
             {isRegister && canResendConfirmation && (
@@ -566,15 +566,15 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
                 onClick={() => void resendConfirmation()}
                 disabled={loading || !email.trim()}
               >
-                {loading ? 'Đang gửi…' : 'Gửi lại email xác minh'}
+                {loading ? 'Sending…' : 'Resend verification email'}
               </button>
             )}
-            {!isRegister && <button className="portal-text-button" type="button" onClick={() => void resetPassword()} disabled={loading}>Quên mật khẩu?</button>}
+            {!isRegister && <button className="portal-text-button" type="button" onClick={() => void resetPassword()} disabled={loading}>Forgot password?</button>}
             <div className="portal-auth-switch">
-              {isRegister ? 'Đã có tài khoản?' : 'Chưa có tài khoản?'}{' '}
-              <a href={isRegister ? loginHref : registerHref}>{isRegister ? 'Đăng nhập' : 'Đăng ký'}</a>
+              {isRegister ? 'Already have an account?' : 'New to Wayne?'}{' '}
+              <a href={isRegister ? loginHref : registerHref}>{isRegister ? 'Sign in' : 'Create account'}</a>
             </div>
-            <div className="portal-secure-note"><ShieldCheck size={14} /> Email cần được xác minh để truy cập tài khoản.</div>
+            <div className="portal-secure-note"><ShieldCheck size={14} /> Verify your email to access your account.</div>
           </section>
         </section>
       </main>
@@ -587,18 +587,18 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         <a className="portal-back" href="/"><ArrowLeft size={16} /> Wayne External</a>
         <section className="portal-reset-card">
           <div className="portal-auth-icon"><ShieldCheck size={20} /></div>
-          <span className="portal-kicker">KHÔI PHỤC TÀI KHOẢN</span>
-          <h1>Đặt mật khẩu mới</h1>
-          <p>Chọn mật khẩu mới cho tài khoản Wayne của bạn.</p>
+          <span className="portal-kicker">ACCOUNT RECOVERY</span>
+          <h1>Set a new password</h1>
+          <p>Choose a new password for your Wayne account.</p>
           <form onSubmit={(event) => void submitPasswordReset(event)} className="portal-form">
-            <label>Mật khẩu mới
+            <label>New password
               <input type="password" autoComplete="new-password" value={newPassword} onChange={(event) => setNewPassword(event.currentTarget.value)} minLength={8} required />
             </label>
-            <label>Xác nhận mật khẩu
+            <label>Confirm password
               <input type="password" autoComplete="new-password" value={confirmNewPassword} onChange={(event) => setConfirmNewPassword(event.currentTarget.value)} minLength={8} required />
             </label>
             {error && <div className="portal-alert portal-alert-error"><X size={15} />{error}</div>}
-            <button className="portal-submit" type="submit" disabled={loading || !supabase}>{loading ? 'Đang lưu…' : 'Cập nhật mật khẩu'} <ArrowRight size={16} /></button>
+            <button className="portal-submit" type="submit" disabled={loading || !supabase}>{loading ? 'Saving…' : 'Update password'} <ArrowRight size={16} /></button>
           </form>
         </section>
       </main>
@@ -614,33 +614,33 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         <section className="portal-claim-card">
           <div className="portal-auth-icon"><Share2 size={20} /></div>
           <div className="portal-label"><span /> SHARE REWARD</div>
-          <h1>Nhận thêm <em>3 ngày.</em></h1>
+          <h1>Get <em>3 extra days.</em></h1>
           {publicShare ? (
-            active ? <p>Link còn hiệu lực đến {formatDate(String(publicShare.expires_at))}. Đăng nhập và chọn trial đang hoạt động để nhận thưởng.</p>
-              : <p>Link đã hết hạn hoặc đã hết lượt nhận.</p>
-          ) : <p>Đang kiểm tra link chia sẻ…</p>}
+            active ? <p>This link is valid until {formatDate(String(publicShare.expires_at))}. Sign in and select an active trial to claim the reward.</p>
+              : <p>This link has expired or reached its claim limit.</p>
+          ) : <p>Checking share link…</p>}
           {active && session ? (
             <div className="portal-form">
-              <label>License trial đang hoạt động
+              <label>Active trial license
                 <select value={claimLicenseId} onChange={(event) => setClaimLicenseId(event.currentTarget.value)}>
-                  <option value="">Chọn license</option>
+                  <option value="">Select a license</option>
                   {dashboard.licenses.filter((license) => license.plan === 'trial' && license.status === 'active').map((license) => (
-                    <option key={license.license_id} value={license.license_id}>{license.key} · còn {license.remaining_seconds ? `${Math.floor(license.remaining_seconds / 86400)} ngày` : 'đang hoạt động'}</option>
+                    <option key={license.license_id} value={license.license_id}>{license.key} · {license.remaining_seconds ? `${Math.floor(license.remaining_seconds / 86400)} days left` : 'active'}</option>
                   ))}
                 </select>
               </label>
               {error && <div className="portal-alert portal-alert-error"><X size={15} />{error}</div>}
               {notice && <div className="portal-alert portal-alert-success"><Check size={15} />{notice}</div>}
               <button className="portal-submit" type="button" onClick={() => void claimShare()} disabled={loading || !claimLicenseId}>
-                {loading ? 'Đang nhận thưởng…' : 'Nhận 3 ngày'} <ArrowRight size={16} />
+                {loading ? 'Claiming…' : 'Claim 3 days'} <ArrowRight size={16} />
               </button>
             </div>
           ) : active && !session ? (
             <a className="portal-submit portal-submit-link" href={`/login?returnTo=${encodeURIComponent(returnPath)}`}>
-              Đăng nhập để nhận thưởng <ArrowRight size={16} />
+              Sign in to claim your reward <ArrowRight size={16} />
             </a>
           ) : null}
-          <a className="portal-back-link" href="/">Quay về trang chủ</a>
+          <a className="portal-back-link" href="/">Back to home</a>
         </section>
       </main>
     );
@@ -659,12 +659,12 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
           <span><img src="/wayne-purple-ribbon-logo.png" alt="" /></span>
           WAYNE<span className="portal-brand-light">EXTERNAL</span>
         </a>
-        <div className="portal-sidebar-label">TÀI KHOẢN</div>
+        <div className="portal-sidebar-label">ACCOUNT</div>
         <nav className="portal-nav" aria-label="User dashboard">
-          <button className={activeTab === 'overview' ? 'active' : ''} onClick={() => setActiveTab('overview')}><Sparkles size={17} /> Tổng quan</button>
-          <button className={activeTab === 'licenses' ? 'active' : ''} onClick={() => setActiveTab('licenses')}><KeyRound size={17} /> License của tôi</button>
-          <button className={activeTab === 'purchase' ? 'active' : ''} onClick={() => setActiveTab('purchase')}><CreditCard size={17} /> Mua thêm key</button>
-          <button className={activeTab === 'share' ? 'active' : ''} onClick={() => setActiveTab('share')}><Share2 size={17} /> Share nhận thưởng</button>
+          <button className={activeTab === 'overview' ? 'active' : ''} onClick={() => setActiveTab('overview')}><Sparkles size={17} /> Overview</button>
+          <button className={activeTab === 'licenses' ? 'active' : ''} onClick={() => setActiveTab('licenses')}><KeyRound size={17} /> My licenses</button>
+          <button className={activeTab === 'purchase' ? 'active' : ''} onClick={() => setActiveTab('purchase')}><CreditCard size={17} /> Buy a license</button>
+          <button className={activeTab === 'share' ? 'active' : ''} onClick={() => setActiveTab('share')}><Share2 size={17} /> Share rewards</button>
         </nav>
         <div className="portal-tool-actions">
           <a className="portal-tool-button portal-tool-download" href={dashboard.download_url} download>
@@ -672,7 +672,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
           </a>
           {activeLicenseList.length > 1 && (
             <label className="portal-launch-license">
-              <span>License để khởi động</span>
+              <span>License to launch</span>
               <select
                 value={selectedLaunchLicense?.license_id ?? ''}
                 onChange={(event) => setLaunchLicenseId(event.currentTarget.value)}
@@ -689,22 +689,22 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
             className="portal-tool-button portal-tool-launch"
             onClick={() => void launchTool(selectedLaunchLicense?.license_id ?? '')}
             disabled={launching || !selectedLaunchLicense}
-            title={!selectedLaunchLicense ? 'Cần license đang hoạt động' : undefined}
+            title={!selectedLaunchLicense ? 'An active license is required' : undefined}
           >
-            <Play size={15} /> {launching ? 'Đang mở…' : 'Launch / Khởi động Tool'}
+            <Play size={15} /> {launching ? 'Launching…' : 'Launch tool'}
           </button>
-          {!selectedLaunchLicense && <small className="portal-tool-help">Cần license đang hoạt động để khởi động.</small>}
+          {!selectedLaunchLicense && <small className="portal-tool-help">An active license is required to launch the tool.</small>}
         </div>
         <div className="portal-sidebar-bottom">
           <div className="portal-user-mini"><span className="portal-avatar"><UserRound size={17} /></span><span>{dashboard.email ?? session?.user.email}</span></div>
-          <button className="portal-signout" onClick={() => void signOut()}><LogOut size={15} /> Đăng xuất</button>
+          <button className="portal-signout" onClick={() => void signOut()}><LogOut size={15} /> Sign out</button>
         </div>
       </aside>
 
       <section className="portal-main">
         <header className="portal-topbar">
-          <div><span>WAYNE</span><i>/</i><strong>{activeTab === 'overview' ? 'Tổng quan' : activeTab === 'licenses' ? 'License của tôi' : activeTab === 'purchase' ? 'Mua thêm key' : 'Share reward'}</strong></div>
-          <span className="portal-session"><span /> Phiên bảo mật</span>
+          <div><span>WAYNE</span><i>/</i><strong>{activeTab === 'overview' ? 'Overview' : activeTab === 'licenses' ? 'My licenses' : activeTab === 'purchase' ? 'Buy a license' : 'Share rewards'}</strong></div>
+          <span className="portal-session"><span /> Secure session</span>
         </header>
         <div className="portal-content">
           {error && <div className="portal-alert portal-alert-error"><X size={15} />{error}</div>}
@@ -713,138 +713,138 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
             <section className="portal-launch-fallback" role="status">
               <div>
                 <span className="portal-kicker">WAYNE EXTERNAL · WINDOWS</span>
-                <h2>Tool chưa mở?</h2>
-                <p>Nếu bạn đang dùng điện thoại, mở dashboard này trên máy Windows rồi nhấn Launch Tool. Mã hiện tại chỉ dùng một lần và hết hạn sau 5 phút.</p>
+                <h2>Did the tool fail to open?</h2>
+                <p>On a phone? Open this dashboard on your Windows PC and select Launch Tool. This one-time code expires in 5 minutes.</p>
               </div>
               <code>{activationCode}</code>
               <button onClick={() => void copyText(activationCode, 'activation-code')}>
                 {copied === 'activation-code' ? <Check size={14} /> : <KeyRound size={14} />}
-                {copied === 'activation-code' ? 'Đã sao chép mã' : 'Sao chép mã'}
+                {copied === 'activation-code' ? 'Code copied' : 'Copy code'}
               </button>
             </section>
           )}
-          {loadingDashboard ? <div className="portal-loading"><span className="portal-spinner" /> Đang tải dashboard…</div> : null}
+          {loadingDashboard ? <div className="portal-loading"><span className="portal-spinner" /> Loading dashboard…</div> : null}
 
           {activeTab === 'overview' && <>
             <div className="portal-heading">
-              <div><div className="portal-label"><span /> KHU VỰC CỦA BẠN</div><h1>Chào mừng trở lại.</h1><p>Quản lý license và các giao dịch Wayne tại đây.</p></div>
-              <button className="portal-outline-button" onClick={() => void refreshDashboard()}><ArrowDownLeft size={15} /> Làm mới</button>
+              <div><div className="portal-label"><span /> YOUR ACCOUNT</div><h1>Welcome back.</h1><p>Manage your Wayne licenses and purchases here.</p></div>
+              <button className="portal-outline-button" onClick={() => void refreshDashboard()}><ArrowDownLeft size={15} /> Refresh</button>
             </div>
             <div className="portal-stat-grid">
-              <article><span>LICENSE ĐANG HOẠT ĐỘNG</span><strong>{activeLicenses}</strong><small>Trong tài khoản của bạn</small></article>
-              <article><span>TỔNG LICENSE</span><strong>{dashboard.licenses.length}</strong><small>Trial và key đã mua</small></article>
-              <article><span>ĐƠN CHỜ XÁC NHẬN</span><strong>{dashboard.orders.filter((order) => order.status === 'pending').length}</strong><small>Chuyển khoản thủ công</small></article>
+              <article><span>ACTIVE LICENSES</span><strong>{activeLicenses}</strong><small>In your account</small></article>
+              <article><span>TOTAL LICENSES</span><strong>{dashboard.licenses.length}</strong><small>Trials and purchased licenses</small></article>
+              <article><span>PENDING ORDERS</span><strong>{dashboard.orders.filter((order) => order.status === 'pending').length}</strong><small>Manual bank transfer</small></article>
             </div>
-            <div className="portal-section-heading"><div><span className="portal-kicker">GẦN ĐÂY</span><h2>License của bạn</h2></div><button className="portal-inline-link" onClick={() => setActiveTab('licenses')}>Xem tất cả <ArrowRight size={14} /></button></div>
+            <div className="portal-section-heading"><div><span className="portal-kicker">RECENT</span><h2>Your licenses</h2></div><button className="portal-inline-link" onClick={() => setActiveTab('licenses')}>View all <ArrowRight size={14} /></button></div>
             <div className="portal-license-list">
               {dashboard.licenses.slice(0, 3).map((license) => <LicenseCard key={license.license_id} license={license} />)}
-              {!dashboard.licenses.length && <EmptyState icon={<KeyRound size={20} />} title="Chưa có license" description="License trial hoặc key đã mua sẽ xuất hiện ở đây." action="Xem các gói key" onClick={() => setActiveTab('purchase')} />}
+              {!dashboard.licenses.length && <EmptyState icon={<KeyRound size={20} />} title="No licenses yet" description="Your trial and purchased licenses will appear here." action="Browse plans" onClick={() => setActiveTab('purchase')} />}
             </div>
             <div className="portal-share-banner">
               <div className="portal-share-icon"><Share2 size={19} /></div>
-              <div><strong>Mời bạn bè, nhận thêm 3 ngày</strong><span>Chia sẻ link với bạn bè; mỗi license chỉ nhận thưởng một lần cho mỗi link.</span></div>
-              <button onClick={() => setActiveTab('share')}>Tạo link <ArrowRight size={14} /></button>
+              <div><strong>Invite friends, earn 3 extra days</strong><span>Share your link. Each license can claim a reward only once per link.</span></div>
+              <button onClick={() => setActiveTab('share')}>Create a link <ArrowRight size={14} /></button>
             </div>
           </>}
 
           {activeTab === 'licenses' && <>
-            <div className="portal-heading"><div><div className="portal-label"><span /> TÀI SẢN CỦA BẠN</div><h1>License của tôi</h1><p>Trạng thái và thời hạn được lấy trực tiếp từ server.</p></div></div>
+            <div className="portal-heading"><div><div className="portal-label"><span /> YOUR LICENSES</div><h1>My licenses</h1><p>License status and expiry are verified by the server.</p></div></div>
             <div className="portal-license-list">
               {dashboard.licenses.map((license) => <LicenseCard key={license.license_id} license={license} />)}
-              {!dashboard.licenses.length && <EmptyState icon={<KeyRound size={20} />} title="Chưa có license" description="Bạn có thể chọn gói mua hoặc kích hoạt trial bằng ứng dụng Wayne." action="Xem các gói key" onClick={() => setActiveTab('purchase')} />}
+              {!dashboard.licenses.length && <EmptyState icon={<KeyRound size={20} />} title="No licenses yet" description="Choose a plan or activate a trial using the Wayne app." action="Browse plans" onClick={() => setActiveTab('purchase')} />}
             </div>
             <section className="portal-contact-card">
               <div>
-                <span className="portal-kicker">THANH TOÁN & KÍCH HOẠT</span>
-                <h2>Liên hệ admin để hoàn tất đơn</h2>
+                <span className="portal-kicker">PAYMENT & ACTIVATION</span>
+                <h2>Contact the admin to complete your order</h2>
                 <p>
                   {contactOrder
-                    ? <>Gửi mã đơn <code>{contactOrder.transfer_reference}</code> cho admin để xác nhận thanh toán và kích hoạt key.</>
-                    : 'Chọn gói mua trước, sau đó gửi mã đơn cho admin để xác nhận thanh toán và kích hoạt key.'}
+                    ? <>Send order reference <code>{contactOrder.transfer_reference}</code> to the admin to confirm payment and activate your license.</>
+                    : 'Choose a plan, then send the order reference to the admin to confirm payment and activate your license.'}
                 </p>
               </div>
               <a href={adminTelegramUrl} target="_blank" rel="noopener noreferrer">
-                Liên hệ admin trên Telegram <ArrowRight size={14} />
+                Contact the admin on Telegram <ArrowRight size={14} />
               </a>
             </section>
             <section className="portal-link-license">
-              <div><span className="portal-kicker">ĐÃ CÓ KEY?</span><strong>Liên kết license vào tài khoản</strong><p>Nhập key mà bạn đã nhận từ ứng dụng để quản lý và nhận share reward.</p></div>
-              <div><input value={licenseKeyInput} onChange={(event) => setLicenseKeyInput(event.currentTarget.value)} placeholder="Dán license key" aria-label="License key cần liên kết" /><button onClick={() => void linkLicense()} disabled={loading || !licenseKeyInput.trim()}>Liên kết <ArrowRight size={14} /></button></div>
+              <div><span className="portal-kicker">ALREADY HAVE A KEY?</span><strong>Link a license to your account</strong><p>Enter a key from the Wayne app to manage it and claim share rewards.</p></div>
+              <div><input value={licenseKeyInput} onChange={(event) => setLicenseKeyInput(event.currentTarget.value)} placeholder="Paste license key" aria-label="License key to link" /><button onClick={() => void linkLicense()} disabled={loading || !licenseKeyInput.trim()}>Link license <ArrowRight size={14} /></button></div>
             </section>
-            <div className="portal-section-heading"><div><span className="portal-kicker">LỊCH SỬ</span><h2>Đơn mua key</h2></div></div>
+            <div className="portal-section-heading"><div><span className="portal-kicker">HISTORY</span><h2>Purchase orders</h2></div></div>
             <OrderList orders={dashboard.orders} />
           </>}
 
           {activeTab === 'purchase' && <>
-            <div className="portal-heading"><div><div className="portal-label"><span /> CHỌN GÓI PHÙ HỢP</div><h1>Mua thêm key.</h1><p>Chuyển khoản ngân hàng, license được cấp sau khi admin xác nhận.</p></div></div>
+            <div className="portal-heading"><div><div className="portal-label"><span /> CHOOSE YOUR PLAN</div><h1>Get a license.</h1><p>Pay by bank transfer. Your license is issued after the admin confirms payment.</p></div></div>
             <div className="portal-plan-grid">
               {plans.map((plan) => <article className={`portal-plan-card${'featured' in plan && plan.featured ? ' featured' : ''}`} key={plan.code}>
-                {'featured' in plan && plan.featured && <span className="portal-plan-badge">ĐƯỢC CHỌN NHIỀU</span>}
+                {'featured' in plan && plan.featured && <span className="portal-plan-badge">MOST POPULAR</span>}
                 <span className="portal-plan-duration">{plan.duration}</span>
                 <h2>{plan.name}</h2>
                 <strong>{formatPrice(plan.price)}</strong>
-                <button onClick={() => void placeOrder(plan.code)} disabled={loading}>{loading && selectedPlan === plan.code ? 'Đang tạo đơn…' : 'Chọn gói'} <ArrowRight size={14} /></button>
+                <button onClick={() => void placeOrder(plan.code)} disabled={loading}>{loading && selectedPlan === plan.code ? 'Creating order…' : 'Choose plan'} <ArrowRight size={14} /></button>
               </article>)}
             </div>
             {payment && <section className="portal-payment-card">
-              <div className="portal-payment-heading"><span className="portal-payment-icon"><CreditCard size={18} /></span><div><span className="portal-kicker">CHUYỂN KHOẢN NGÂN HÀNG</span><h2>Thông tin thanh toán</h2></div></div>
-              <p>Chuyển đúng số tiền và giữ nguyên nội dung để admin đối soát đơn hàng.</p>
+              <div className="portal-payment-heading"><span className="portal-payment-icon"><CreditCard size={18} /></span><div><span className="portal-kicker">BANK TRANSFER</span><h2>Payment details</h2></div></div>
+              <p>Send the exact amount and keep the transfer reference unchanged so the admin can match your payment.</p>
               <dl>
-                <div><dt>Ngân hàng</dt><dd>{payment.bank_name}</dd></div>
-                <div><dt>Chủ tài khoản</dt><dd>{payment.account_name}</dd></div>
-                <div><dt>Số tài khoản</dt><dd>{payment.account_number} <button aria-label="Sao chép số tài khoản" onClick={() => void copyText(payment.account_number, 'account')}>{copied === 'account' ? <Check size={14} /> : <Copy size={14} />}</button></dd></div>
-                <div><dt>Nội dung chuyển khoản</dt><dd>{payment.transfer_note} <button aria-label="Sao chép nội dung chuyển khoản" onClick={() => void copyText(payment.transfer_note, 'reference')}>{copied === 'reference' ? <Check size={14} /> : <Copy size={14} />}</button></dd></div>
+                <div><dt>Bank</dt><dd>{payment.bank_name}</dd></div>
+                <div><dt>Account name</dt><dd>{payment.account_name}</dd></div>
+                <div><dt>Account number</dt><dd>{payment.account_number} <button aria-label="Copy account number" onClick={() => void copyText(payment.account_number, 'account')}>{copied === 'account' ? <Check size={14} /> : <Copy size={14} />}</button></dd></div>
+                <div><dt>Transfer reference</dt><dd>{payment.transfer_note} <button aria-label="Copy transfer reference" onClick={() => void copyText(payment.transfer_note, 'reference')}>{copied === 'reference' ? <Check size={14} /> : <Copy size={14} />}</button></dd></div>
               </dl>
-              <span className="portal-payment-footnote"><Clock3 size={14} /> Đơn sẽ ở trạng thái chờ xác nhận sau khi tạo.</span>
+              <span className="portal-payment-footnote"><Clock3 size={14} /> Your order will be pending until payment is confirmed.</span>
               <a className="portal-contact-link" href={adminTelegramUrl} target="_blank" rel="noopener noreferrer">
-                Cần hỗ trợ? Liên hệ admin trên Telegram <ArrowRight size={14} />
+                Need help? Contact the admin on Telegram <ArrowRight size={14} />
               </a>
             </section>}
-            <div className="portal-section-heading"><div><span className="portal-kicker">ĐƠN CỦA BẠN</span><h2>Lịch sử mua</h2></div></div>
+            <div className="portal-section-heading"><div><span className="portal-kicker">YOUR ORDERS</span><h2>Purchase history</h2></div></div>
             <OrderList orders={dashboard.orders} />
           </>}
 
           {activeTab === 'share' && <>
-            <div className="portal-heading"><div><div className="portal-label"><span /> SHARE REWARD</div><h1>Chia sẻ điều tốt.</h1><p>Bạn và bạn bè có thể nhận thêm tối đa 3 ngày cho trial đang hoạt động.</p></div></div>
+            <div className="portal-heading"><div><div className="portal-label"><span /> SHARE REWARDS</div><h1>Share the bonus.</h1><p>You and your friends can earn up to 3 extra days for an active trial.</p></div></div>
             <section className="portal-share-intro">
               <div className="portal-share-icon"><Sparkles size={20} /></div>
-              <div><strong>Thưởng 3 ngày miễn phí</strong><p>Link có hiệu lực 24 giờ, tối đa 10 lượt nhận. Cùng HWID/license không thể nhận trùng; tổng bonus tối đa 30 ngày mỗi license.</p></div>
+              <div><strong>Earn 3 free days</strong><p>Links are valid for 24 hours and allow up to 10 claims. A device or license cannot claim the same link twice. Each license can earn up to 30 bonus days.</p></div>
             </section>
-            <div className="portal-section-heading"><div><span className="portal-kicker">LINK CỦA BẠN</span><h2>Tạo link chia sẻ</h2></div></div>
+            <div className="portal-section-heading"><div><span className="portal-kicker">YOUR LINKS</span><h2>Create a share link</h2></div></div>
             <div className="portal-share-list">
               {dashboard.licenses.filter((license) => license.status === 'active').map((license) => (
                 <article className="portal-share-row" key={license.license_id}>
-                  <div className="portal-share-row-key"><span className="portal-status-dot" /><div><strong>{license.plan === 'trial' ? 'Trial license' : `${license.plan} license`}</strong><small>{license.key.slice(0, 12)}… · thưởng đã dùng {Math.floor(license.share_bonus_hours / 24)}/30 ngày</small></div></div>
+                  <div className="portal-share-row-key"><span className="portal-status-dot" /><div><strong>{license.plan === 'trial' ? 'Trial license' : `${license.plan} license`}</strong><small>{license.key.slice(0, 12)}… · {Math.floor(license.share_bonus_hours / 24)}/30 bonus days used</small></div></div>
                   {license.share_link ? (
                     <div className="portal-share-existing">
-                      <span>{license.share_link.claim_count}/{license.share_link.max_claims} lượt</span>
-                      <button onClick={() => void copyText(`${window.location.origin}/share/${license.share_link?.code}`, license.license_id)}>{copied === license.license_id ? <Check size={14} /> : <Copy size={14} />} Sao chép link</button>
+                      <span>{license.share_link.claim_count}/{license.share_link.max_claims} claims</span>
+                      <button onClick={() => void copyText(`${window.location.origin}/share/${license.share_link?.code}`, license.license_id)}>{copied === license.license_id ? <Check size={14} /> : <Copy size={14} />} Copy link</button>
                     </div>
-                  ) : <button className="portal-small-button" onClick={() => void createShareLink(license.license_id)} disabled={loading}><Plus size={14} /> Tạo link</button>}
+                  ) : <button className="portal-small-button" onClick={() => void createShareLink(license.license_id)} disabled={loading}><Plus size={14} /> Create link</button>}
                 </article>
               ))}
-              {!dashboard.licenses.some((license) => license.status === 'active') && <EmptyState icon={<Share2 size={20} />} title="Chưa có license hoạt động" description="Cần license đang hoạt động để tạo link chia sẻ." action="Xem license" onClick={() => setActiveTab('licenses')} />}
+              {!dashboard.licenses.some((license) => license.status === 'active') && <EmptyState icon={<Share2 size={20} />} title="No active licenses" description="An active license is required to create a share link." action="View licenses" onClick={() => setActiveTab('licenses')} />}
             </div>
-            <div className="portal-section-heading"><div><span className="portal-kicker">NHẬN THƯỞNG</span><h2>Nhập link bạn bè</h2></div></div>
+            <div className="portal-section-heading"><div><span className="portal-kicker">CLAIM A REWARD</span><h2>Use a friend’s link</h2></div></div>
             <div className="portal-claim-form">
-              <label>Mã share hoặc đường dẫn
-                <input value={claimCode} onChange={(event) => setClaimCode(event.currentTarget.value)} placeholder="Dán link hoặc mã share tại đây" />
+              <label>Share code or link
+                <input value={claimCode} onChange={(event) => setClaimCode(event.currentTarget.value)} placeholder="Paste a share link or code" />
               </label>
-              <label>License trial đang hoạt động
+              <label>Active trial license
                 <select value={claimLicenseId} onChange={(event) => setClaimLicenseId(event.currentTarget.value)}>
-                  <option value="">Chọn license trial</option>
+                  <option value="">Select a trial license</option>
                   {trialLicenses.map((license) => <option key={license.license_id} value={license.license_id}>{license.key}</option>)}
                 </select>
               </label>
               <button className="portal-submit" onClick={() => {
                 const match = claimCode.match(/(?:\/share\/)?([A-Za-z0-9_-]{20,128})\/?$/);
                 if (!match) {
-                  setError('Mã hoặc link share không hợp lệ.');
+                  setError('The share code or link is invalid.');
                   return;
                 }
                 setClaimCode(match[1]);
                 void claimShare(match[1]);
-              }} disabled={loading || !claimLicenseId}><BadgeCheck size={15} /> Nhận thêm 3 ngày</button>
+              }} disabled={loading || !claimLicenseId}><BadgeCheck size={15} /> Claim 3 extra days</button>
             </div>
           </>}
         </div>
@@ -857,20 +857,20 @@ function LicenseCard({ license }: {
   license: CustomerLicense;
 }) {
   const statusText: Record<LicenseStatus, string> = {
-    active: 'Đang hoạt động',
-    expired: 'Đã hết hạn',
-    revoked: 'Đã thu hồi',
-    unactivated: 'Chưa kích hoạt',
+    active: 'Active',
+    expired: 'Expired',
+    revoked: 'Revoked',
+    unactivated: 'Not activated',
   };
   return (
     <article className="portal-license-card">
       <div className="portal-license-icon"><KeyRound size={18} /></div>
       <div className="portal-license-info">
-        <div className="portal-license-title"><strong>{license.plan === 'trial' ? 'Trial' : license.plan === 'lifetime' ? 'Lifetime' : `Gói ${license.plan}`}</strong><span className={`portal-license-status status-${license.status}`}>{statusText[license.status]}</span></div>
+        <div className="portal-license-title"><strong>{license.plan === 'trial' ? 'Trial' : license.plan === 'lifetime' ? 'Lifetime' : `${license.plan} plan`}</strong><span className={`portal-license-status status-${license.status}`}>{statusText[license.status]}</span></div>
         <code>{license.key}</code>
         <div className="portal-license-meta">
-          <span><Clock3 size={13} /> {license.plan === 'lifetime' ? 'Không giới hạn' : license.status === 'unactivated' ? 'Bắt đầu khi kích hoạt' : `Hết hạn ${formatDate(license.expires_at)}`}</span>
-          {license.share_bonus_hours > 0 && <span><Share2 size={13} /> +{license.share_bonus_hours / 24} ngày share</span>}
+          <span><Clock3 size={13} /> {license.plan === 'lifetime' ? 'Unlimited' : license.status === 'unactivated' ? 'Starts on activation' : `Expires ${formatDate(license.expires_at)}`}</span>
+          {license.share_bonus_hours > 0 && <span><Share2 size={13} /> +{license.share_bonus_hours / 24} share days</span>}
         </div>
       </div>
     </article>
@@ -878,8 +878,8 @@ function LicenseCard({ license }: {
 }
 
 function OrderList({ orders }: { orders: PurchaseOrder[] }) {
-  if (!orders.length) return <div className="portal-empty-row">Chưa có đơn mua nào.</div>;
-  const statusLabel = { pending: 'Chờ xác nhận', approved: 'Đã xác nhận', rejected: 'Từ chối' };
+  if (!orders.length) return <div className="portal-empty-row">No purchase orders yet.</div>;
+  const statusLabel = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected' };
   return (
     <div className="portal-order-list">
       {orders.map((order) => <article key={order.id}>

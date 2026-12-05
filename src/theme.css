@@ -1,0 +1,296 @@
+.theme-toggle {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 20;
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  color: #33333a;
+  background: rgba(255, 255, 255, .94);
+  border: 1px solid #e4e4e9;
+  border-radius: 999px;
+  box-shadow: 0 8px 26px rgba(20, 20, 30, .12);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 650;
+  backdrop-filter: blur(12px);
+}
+
+.theme-toggle:hover { transform: translateY(-1px); }
+.theme-toggle:focus-visible { outline: 2px solid #8b5cf6; outline-offset: 3px; }
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --wayne-bg: #0d0d12;
+  --wayne-surface: #14141a;
+  --wayne-card: #1c1c24;
+  --wayne-text: #f8f8f2;
+  --wayne-muted: #a1a1aa;
+  --wayne-line: rgba(255, 255, 255, .09);
+  --wayne-accent: #8b5cf6;
+  --wayne-accent-soft: rgba(124, 58, 237, .16);
+}
+
+html[data-theme='dark'] body {
+  color: var(--wayne-text);
+  background: var(--wayne-bg);
+}
+
+html[data-theme='dark'] .theme-toggle {
+  color: var(--wayne-text);
+  background: rgba(28, 28, 36, .94);
+  border-color: var(--wayne-line);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .35);
+}
+
+html[data-theme='dark'] .console-shell,
+html[data-theme='dark'] .main-area,
+html[data-theme='dark'] .portal-dashboard,
+html[data-theme='dark'] .portal-auth-page,
+html[data-theme='dark'] .portal-claim-page,
+html[data-theme='dark'] .admin-orders-page {
+  color: var(--wayne-text);
+  background: var(--wayne-bg);
+}
+
+html[data-theme='dark'] .sidebar,
+html[data-theme='dark'] .portal-sidebar {
+  color: var(--wayne-text);
+  background: #101015;
+  border-color: var(--wayne-line);
+}
+
+html[data-theme='dark'] .topbar,
+html[data-theme='dark'] .portal-topbar,
+html[data-theme='dark'] .admin-orders-header {
+  color: var(--wayne-text);
+  background: rgba(20, 20, 26, .92);
+  border-color: var(--wayne-line);
+}
+
+html[data-theme='dark'] .welcome-page {
+  --welcome-ink: var(--wayne-text);
+  --welcome-muted: var(--wayne-muted);
+  --welcome-blue: var(--wayne-accent);
+  color: var(--wayne-text);
+  background: var(--wayne-bg);
+}
+
+html[data-theme='dark'] .welcome-nav,
+html[data-theme='dark'] .welcome-community,
+html[data-theme='dark'] .welcome-footer {
+  border-color: var(--wayne-line);
+}
+
+html[data-theme='dark'] .welcome-brand-light,
+html[data-theme='dark'] .welcome-nav-links a,
+html[data-theme='dark'] .welcome-secondary-action,
+html[data-theme='dark'] .welcome-community > a,
+html[data-theme='dark'] .welcome-footer-brand {
+  color: var(--wayne-muted);
+}
+
+html[data-theme='dark'] .welcome-art::before { background: var(--wayne-surface); }
+html[data-theme='dark'] .welcome-art-glow {
+  background: radial-gradient(circle, rgba(124, 58, 237, .28), rgba(124, 58, 237, .06) 57%, transparent 72%);
+}
+html[data-theme='dark'] .welcome-art-orbit { border-color: rgba(255, 255, 255, .08); }
+html[data-theme='dark'] .welcome-float-tag {
+  color: var(--wayne-text);
+  background: rgba(28, 28, 36, .94);
+  border-color: var(--wayne-line);
+}
+
+html[data-theme='dark'] .side-link { color: #a1a1aa; }
+html[data-theme='dark'] .side-link:hover,
+html[data-theme='dark'] .side-link.is-active {
+  color: var(--wayne-text);
+  background: var(--wayne-accent-soft);
+}
+html[data-theme='dark'] .side-rule { background: var(--wayne-line); }
+html[data-theme='dark'] .side-section-label,
+html[data-theme='dark'] .sidebar-caption,
+html[data-theme='dark'] .sidebar-caption span { color: #85858f; }
+html[data-theme='dark'] .active-indicator { background: #a78bfa; }
+
+html[data-theme='dark'] :is(
+  .issue-panel, .policy-panel, .stats-strip, .active-device-summary, .table-panel,
+  .created-banner, .portal-auth-card, .portal-reset-card, .portal-claim-card,
+  .portal-launch-fallback, .portal-stat-grid article, .portal-contact-card,
+  .portal-link-license, .portal-license-card, .portal-share-banner,
+  .portal-share-intro, .portal-plan-card, .portal-payment-card, .portal-order-list,
+  .portal-share-row, .portal-claim-form, .admin-order-list, .admin-orders-login
+) {
+  color: var(--wayne-text);
+  background: var(--wayne-surface);
+  border-color: var(--wayne-line);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, .16);
+}
+
+html[data-theme='dark'] :is(
+  .portal-heading h1, .portal-auth-story h1, .portal-auth-card h2,
+  .portal-reset-card h1, .portal-claim-card h1, .portal-contact-card h2,
+  .portal-license-title > strong, .portal-share-banner strong,
+  .portal-share-intro strong, .portal-plan-card h2, .portal-payment-heading h2,
+  .portal-section-heading h2, .admin-orders-title h1, .admin-orders-login h1,
+  .admin-order-main strong, .admin-order-price, .panel-heading h2, .page-heading h1,
+  .login-panel h2, .policy-panel h3, .stats-strip strong, .table-toolbar h2
+) {
+  color: var(--wayne-text);
+}
+
+html[data-theme='dark'] :is(
+  .portal-heading p, .portal-auth-story > p, .portal-auth-help, .portal-label,
+  .portal-kicker, .portal-section-heading .portal-kicker, .portal-session,
+  .portal-sidebar-label, .portal-tool-help, .portal-launch-license span,
+  .portal-license-meta, .portal-share-row-key small, .portal-share-existing > span,
+  .portal-payment-card > p, .portal-payment-footnote, .portal-order-list article small,
+  .admin-orders-title p, .admin-order-main small, .admin-order-main code,
+  .admin-orders-empty, .page-subtitle, .form-kicker, .policy-item small,
+  .policy-footer, .result-heading small, .login-description
+) {
+  color: var(--wayne-muted);
+}
+
+html[data-theme='dark'] :is(
+  .portal-auth-page input, .portal-claim-page input, .portal-claim-page select,
+  .portal-dashboard input, .portal-dashboard select, .admin-orders-login input,
+  .portal-link-license input, .portal-claim-form input
+) {
+  color: var(--wayne-text);
+  background: #101015;
+  border-color: var(--wayne-line);
+}
+html[data-theme='dark'] :is(.portal-form label, .portal-claim-form label, .admin-orders-login label) {
+  color: #d4d4d8;
+}
+html[data-theme='dark'] input::placeholder { color: #71717a; }
+html[data-theme='dark'] .portal-auth-switch {
+  color: var(--wayne-muted);
+  border-color: var(--wayne-line);
+}
+html[data-theme='dark'] .portal-auth-switch a { color: #a78bfa; }
+
+html[data-theme='dark'] .portal-nav button { color: var(--wayne-muted); }
+html[data-theme='dark'] .portal-nav button:hover { color: var(--wayne-text); background: #1c1c24; }
+html[data-theme='dark'] .portal-nav button.active {
+  color: #c4b5fd;
+  background: var(--wayne-accent-soft);
+}
+html[data-theme='dark'] .portal-tool-download,
+html[data-theme='dark'] .portal-share-banner button,
+html[data-theme='dark'] .portal-share-existing button,
+html[data-theme='dark'] .portal-small-button,
+html[data-theme='dark'] .portal-plan-card > button,
+html[data-theme='dark'] .portal-launch-fallback button {
+  color: #c4b5fd;
+  background: var(--wayne-accent-soft);
+  border-color: rgba(139, 92, 246, .24);
+}
+html[data-theme='dark'] .portal-tool-launch,
+html[data-theme='dark'] .portal-submit,
+html[data-theme='dark'] .portal-contact-card > a,
+html[data-theme='dark'] .portal-contact-link,
+html[data-theme='dark'] .portal-link-license button,
+html[data-theme='dark'] .portal-plan-badge,
+html[data-theme='dark'] .admin-orders-login form > button {
+  color: #fff;
+  background: var(--wayne-accent);
+}
+html[data-theme='dark'] .portal-back,
+html[data-theme='dark'] .portal-signout,
+html[data-theme='dark'] .admin-orders-header > a,
+html[data-theme='dark'] .admin-orders-header > button { color: var(--wayne-muted); }
+html[data-theme='dark'] .portal-back:hover,
+html[data-theme='dark'] .portal-signout:hover,
+html[data-theme='dark'] .admin-orders-header > a:hover { color: #c4b5fd; }
+html[data-theme='dark'] .portal-topbar > div strong { color: var(--wayne-text); }
+html[data-theme='dark'] .portal-launch-fallback code,
+html[data-theme='dark'] .portal-license-info code,
+html[data-theme='dark'] .portal-contact-card code,
+html[data-theme='dark'] .portal-order-list code,
+html[data-theme='dark'] .admin-order-key,
+html[data-theme='dark'] .admin-issued-key code {
+  color: #d4d4d8;
+  background: #101015;
+}
+html[data-theme='dark'] .portal-sidebar-bottom,
+html[data-theme='dark'] .portal-payment-card dl > div,
+html[data-theme='dark'] .portal-order-list article,
+html[data-theme='dark'] .admin-order-list > article { border-color: var(--wayne-line); }
+html[data-theme='dark'] .portal-empty,
+html[data-theme='dark'] .active-duration-item,
+html[data-theme='dark'] .key-output,
+html[data-theme='dark'] .license-table thead th {
+  color: var(--wayne-muted);
+  background: var(--wayne-card);
+  border-color: var(--wayne-line);
+}
+html[data-theme='dark'] .portal-avatar,
+html[data-theme='dark'] .portal-license-icon,
+html[data-theme='dark'] .portal-share-icon,
+html[data-theme='dark'] .portal-payment-icon,
+html[data-theme='dark'] .portal-auth-icon,
+html[data-theme='dark'] .loading-mark {
+  color: #c4b5fd;
+  background: var(--wayne-accent-soft);
+}
+html[data-theme='dark'] .portal-alert-error { color: #fca5a5; background: #2b171b; border-color: #51242c; }
+html[data-theme='dark'] .portal-alert-success { color: #86efac; background: #13261c; border-color: #244b34; }
+html[data-theme='dark'] .status-active,
+html[data-theme='dark'] .order-approved { color: #86efac; background: #13261c; }
+html[data-theme='dark'] .status-expired,
+html[data-theme='dark'] .order-rejected { color: #fdba9b; background: #2a1b17; }
+html[data-theme='dark'] .status-revoked { color: #fca5a5; background: #2b171b; }
+html[data-theme='dark'] .status-unactivated,
+html[data-theme='dark'] .order-pending { color: #c4b5fd; background: var(--wayne-accent-soft); }
+html[data-theme='dark'] .admin-order-approve { color: #86efac; background: #13261c; }
+html[data-theme='dark'] .admin-order-reject { color: #fca5a5; background: #2b171b; }
+
+html[data-theme='dark'] .portal-spinner {
+  border-color: rgba(255, 255, 255, .16);
+  border-top-color: var(--wayne-accent);
+}
+html[data-theme='dark'] .portal-auth-switch a,
+html[data-theme='dark'] .portal-text-button,
+html[data-theme='dark'] .portal-back-link,
+html[data-theme='dark'] .portal-inline-link,
+html[data-theme='dark'] .portal-empty button { color: #a78bfa; }
+
+html[data-theme='dark'] .topbar,
+html[data-theme='dark'] .portal-topbar { border-bottom-color: var(--wayne-line); }
+html[data-theme='dark'] .breadcrumbs,
+html[data-theme='dark'] .connection-state,
+html[data-theme='dark'] .portal-topbar > div { color: var(--wayne-muted); }
+html[data-theme='dark'] .breadcrumbs strong { color: var(--wayne-text); }
+html[data-theme='dark'] .stats-strip > div,
+html[data-theme='dark'] .table-toolbar { border-color: var(--wayne-line); }
+html[data-theme='dark'] .today-chip,
+html[data-theme='dark'] .plan-switch,
+html[data-theme='dark'] .result-count {
+  color: var(--wayne-muted);
+  background: var(--wayne-card);
+  border-color: var(--wayne-line);
+}
+html[data-theme='dark'] .duration-presets button,
+html[data-theme='dark'] .portal-outline-button,
+html[data-theme='dark'] .portal-copy-key,
+html[data-theme='dark'] .portal-payment-card dd button,
+html[data-theme='dark'] .admin-orders-title > button {
+  color: var(--wayne-muted);
+  background: var(--wayne-card);
+  border-color: var(--wayne-line);
+}
+
+@media (max-width: 560px) {
+  .theme-toggle {
+    right: 12px;
+    bottom: 12px;
+    min-height: 35px;
+    padding: 0 10px;
+  }
+}

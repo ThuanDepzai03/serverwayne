@@ -11,36 +11,35 @@ export default function WelcomePage() {
           <span>WAYNE<span className="welcome-brand-light">EXTERNAL</span></span>
         </a>
         <nav className="welcome-nav-links" aria-label="Main navigation">
-          <a href="#welcome">Chào mừng</a>
-          <a href="#community">Cộng đồng</a>
+          <a href="#welcome">Welcome</a>
+          <a href="#community">Community</a>
         </nav>
         <div className="welcome-nav-actions">
-          <a className="welcome-nav-login" href="/login">Đăng nhập</a>
+          <a className="welcome-nav-login" href="/login">Sign in</a>
           <a className="welcome-nav-cta" href="/register">
-            Tạo tài khoản <ArrowUpRight size={15} />
+            Create account <ArrowUpRight size={15} />
           </a>
         </div>
       </header>
 
       <section className="welcome-hero" id="welcome">
         <div className="welcome-copy">
-          <div className="welcome-eyebrow"><span /> CỘNG ĐỒNG SERVER RIÊNG</div>
-          <h1>Nơi bạn<br /><span>thuộc về.</span></h1>
+          <div className="welcome-eyebrow"><span /> YOUR WAYNE COMMUNITY</div>
+          <h1>Your place<br /><span>to belong.</span></h1>
           <p>
-            Chào mừng bạn đến với Wayne External — không gian dành riêng cho
-            cộng đồng server của chúng ta.
+            Welcome to Wayne External — a dedicated space for our community.
           </p>
           <div className="welcome-actions">
             <a className="welcome-primary-action" href="/register">
-              Tạo tài khoản <ArrowUpRight size={17} />
+              Create account <ArrowUpRight size={17} />
             </a>
             <a className="welcome-secondary-action" href="/login">
-              Đăng nhập <ArrowDown size={16} />
+              Sign in <ArrowDown size={16} />
             </a>
           </div>
           <div className="welcome-note">
             <Sparkles size={15} />
-            <span>Dành cho cộng đồng của chúng ta. Chào mừng bạn.</span>
+            <span>Made for our community. You belong here.</span>
           </div>
         </div>
 
@@ -51,33 +50,32 @@ export default function WelcomePage() {
           <div className="welcome-art-card">
             <div className="welcome-art-topline">
               <span className="welcome-art-dot" />
-              <span>CỘNG ĐỒNG WAYNE</span>
+              <span>WAYNE COMMUNITY</span>
               <span className="welcome-art-index">01 / 01</span>
             </div>
             <div className="welcome-emblem">
               <img src="/wayne-purple-ribbon-logo.png" alt="Wayne External logo" />
             </div>
             <div className="welcome-art-caption">
-              <span>CHÀO MỪNG ĐẾN VỚI</span>
+              <span>WELCOME TO</span>
               <strong>WAYNE<span> EXTERNAL</span></strong>
             </div>
             <div className="welcome-art-footer">
-              <span>SERVER RIÊNG</span>
-              <span>DÀNH CHO CỘNG ĐỒNG</span>
+              <span>PRIVATE SERVER</span>
+              <span>MADE FOR THE COMMUNITY</span>
             </div>
           </div>
-          <div className="welcome-float-tag">Không gian của riêng chúng ta <span>↗</span></div>
+          <div className="welcome-float-tag">A space of our own <span>↗</span></div>
         </div>
       </section>
 
       <section className="welcome-community" id="community">
         <div>
           <span className="welcome-section-label">WAYNE EXTERNAL</span>
-          <h2>Rất vui vì bạn đã đến.</h2>
+          <h2>We’re glad you’re here.</h2>
         </div>
         <p>
-          Đây là nơi gặp gỡ của cộng đồng server riêng Wayne. Hãy thoải mái
-          khám phá và tận hưởng khoảng thời gian của bạn.
+          A gathering place for the Wayne community. Explore, connect, and make yourself at home.
         </p>
         <a href="#welcome" aria-label="Back to top"><ArrowUpRight size={19} /></a>
       </section>
@@ -88,7 +86,7 @@ export default function WelcomePage() {
           <span>WAYNE EXTERNAL</span>
         </a>
         <span>© {new Date().getFullYear()} Wayne External</span>
-        <span>Dành cho cộng đồng Wayne</span>
+        <span>Made for the Wayne community</span>
       </footer>
     </main>
   );
