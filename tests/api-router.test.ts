@@ -4,10 +4,12 @@ import type { ApiRequest, ApiResponse } from '../server/api/_lib/license.js';
 const mocks = vi.hoisted(() => ({
   shareCreate: vi.fn().mockResolvedValue(undefined),
   shareLink: vi.fn().mockResolvedValue(undefined),
+  signingPublicKey: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../server/api/share/create.js', () => ({ default: mocks.shareCreate }));
 vi.mock('../server/api/share/[code].js', () => ({ default: mocks.shareLink }));
+vi.mock('../server/api/license/signing-public-key.js', () => ({ default: mocks.signingPublicKey }));
 
 import handler from '../api/router.js';
 
@@ -48,5 +50,18 @@ describe('Vercel API catch-all router', () => {
 
     expect(req.query?.code).toBe('sample-code');
     expect(mocks.shareLink).toHaveBeenCalledWith(req, response);
+  });
+
+  it('routes signing public-key discovery through the shared function', async () => {
+    const req = {
+      method: 'GET',
+      headers: {},
+      query: { path: ['license', 'signing-public-key'] },
+    } as ApiRequest;
+    const { response } = responseHarness();
+
+    await handler(req, response);
+
+    expect(mocks.signingPublicKey).toHaveBeenCalledWith(req, response);
   });
 });

@@ -1,4 +1,4 @@
-import { createHmac, createPrivateKey, randomBytes, sign, timingSafeEqual } from 'node:crypto';
+import { createHmac, createPrivateKey, createPublicKey, randomBytes, sign, timingSafeEqual } from 'node:crypto';
 import { hashHwid, isValidHwid, normalizeHwid } from './hwid.js';
 
 export type ApiRequest = {
@@ -187,6 +187,42 @@ function methodNotAllowed(req: ApiRequest, res: ApiResponse): boolean {
   res.setHeader('Allow', 'POST');
   send(res, 405, { error: 'method_not_allowed' });
   return true;
+}
+
+export function createLicenseSigningPublicKeyHandler({ env }: { env: NodeJS.ProcessEnv }) {
+  return async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+
+    if (!env.LICENSE_SIGNING_PRIVATE_KEY) {
+      logApiFailure(
+        req,
+        '/api/license/signing-public-key',
+        'configuration',
+        new Error('LICENSE_SIGNING_PRIVATE_KEY is missing'),
+      );
+      return send(res, 500, { error: 'internal_error' });
+    }
+
+    try {
+      const privateKey = createPrivateKey(env.LICENSE_SIGNING_PRIVATE_KEY.replace(/\\n/g, '\n'));
+      const publicKey = createPublicKey(privateKey);
+      if (publicKey.asymmetricKeyType !== 'ed25519') {
+        throw new Error('LICENSE_SIGNING_PRIVATE_KEY must be an Ed25519 key');
+      }
+
+      res.setHeader('Cache-Control', 'no-store');
+      return send(res, 200, {
+        algorithm: 'Ed25519',
+        public_key_pem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+      });
+    } catch (error) {
+      logApiFailure(req, '/api/license/signing-public-key', 'public key derivation', error);
+      return send(res, 500, { error: 'internal_error' });
+    }
+  };
 }
 
 export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptions) {

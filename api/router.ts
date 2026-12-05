@@ -18,6 +18,7 @@ import userOrders from '../server/api/user/orders.js';
 import userLicenseLink from '../server/api/user/licenses/link.js';
 import userLicenseActivate from '../server/api/user/licenses/activate.js';
 import userLicenseValidate from '../server/api/user/licenses/validate.js';
+import licenseSigningPublicKey from '../server/api/license/signing-public-key.js';
 import type { ApiRequest, ApiResponse } from '../server/api/_lib/license.js';
 
 type RouteHandler = (req: ApiRequest, res: ApiResponse) => Promise<unknown>;
@@ -39,6 +40,7 @@ const staticRoutes: Record<string, RouteHandler> = {
   'user/licenses/link': userLicenseLink,
   'user/licenses/activate': userLicenseActivate,
   'user/licenses/validate': userLicenseValidate,
+  'license/signing-public-key': licenseSigningPublicKey,
 };
 
 function getPathSegments(req: ApiRequest): string[] {

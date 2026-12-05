@@ -1,7 +1,8 @@
-import { createHmac, generateKeyPairSync, verify } from 'node:crypto';
+import { createHmac, createPublicKey, generateKeyPairSync, verify } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createAdminLicenseHandlers,
+  createLicenseSigningPublicKeyHandler,
   createAdminSessionHandlers,
   createLicenseHandlers,
   type ApiRequest,
@@ -47,6 +48,39 @@ const activeTrial = {
 };
 
 describe('license API handlers', () => {
+  it('exposes only the matching Ed25519 public key and rejects other methods', async () => {
+    const handler = createLicenseSigningPublicKeyHandler({
+      env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey },
+    });
+    const { response, result } = responseHarness();
+
+    await handler(request('GET', undefined), response);
+
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ algorithm: 'Ed25519' });
+    expect(result.headers['Cache-Control']).toBe('no-store');
+    expect(result.body?.public_key_pem).not.toContain('PRIVATE KEY');
+    expect(createPublicKey(String(result.body?.public_key_pem)).export({ type: 'spki', format: 'der' }))
+      .toEqual(signingKeys.publicKey.export({ type: 'spki', format: 'der' }));
+
+    const method = responseHarness();
+    await handler(request('POST', undefined), method.response);
+    expect(method.result.status).toBe(405);
+    expect(method.result.headers.Allow).toBe('GET');
+  });
+
+  it('returns an internal error when the signing key is missing', async () => {
+    const handler = createLicenseSigningPublicKeyHandler({ env: {} });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { response, result } = responseHarness();
+
+    await handler(request('GET', undefined), response);
+
+    expect(result.status).toBe(500);
+    expect(result.body).toEqual({ error: 'internal_error' });
+    log.mockRestore();
+  });
+
   it('activates only through the atomic database RPC and signs license claims', async () => {
     const client = clientWithRpc({ valid: true, license: activeTrial });
     const handlers = createLicenseHandlers({

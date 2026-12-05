@@ -29,6 +29,8 @@ Legacy key activation uses a server-side HMAC-SHA256 HWID mapping and honors eac
 
 `POST /api/validate` accepts the same body. It checks revocation, HWID, and expiry; successful validation updates `last_seen_at` but never changes expiry.
 
+`GET /api/license/signing-public-key` returns `{ "algorithm": "Ed25519", "public_key_pem": "..." }`, derived from the server-only `LICENSE_SIGNING_PRIVATE_KEY`. The endpoint never returns the private key. Desktop clients should use the matching public key to verify signatures; pinning it in the client provides stronger protection than trusting a key fetched at runtime.
+
 `POST /api/trial` accepts `{ "hwid": "device-identifier", "key": "" }`. A new HWID receives a random key and a three-day trial; a known HWID gets its existing license instead. HWIDs are HMACed for the one-trial registry. The API does not log raw HWIDs.
 
 User accounts use Supabase Auth email/password signup, email confirmation, sign-in, and password recovery. Customer API routes require a valid access token for an email-confirmed account:
