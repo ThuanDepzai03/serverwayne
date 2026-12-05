@@ -1,8 +1,8 @@
 import { createHmac } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { createCustomerHandlers, type CustomerClient } from '../api/_lib/customer.js';
-import { createAdminLicenseHandlers, type ApiRequest, type ApiResponse } from '../api/_lib/license.js';
-import type { LicenseClient } from '../api/_lib/license.js';
+import { createCustomerHandlers, type CustomerClient } from '../server/api/_lib/customer.js';
+import { createAdminLicenseHandlers, type ApiRequest, type ApiResponse } from '../server/api/_lib/license.js';
+import type { LicenseClient } from '../server/api/_lib/license.js';
 
 function responseHarness() {
   const result: { status?: number; body?: Record<string, unknown>; headers: Record<string, string> } = { headers: {} };

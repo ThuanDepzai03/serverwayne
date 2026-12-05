@@ -2,6 +2,7 @@ import { createHmac, createPrivateKey, randomBytes, sign, timingSafeEqual } from
 
 export type ApiRequest = {
   method?: string;
+  url?: string;
   body?: unknown;
   query?: Record<string, string | string[] | undefined>;
   headers: {

@@ -12,6 +12,8 @@ TypeScript API routes for Vercel with Supabase PostgreSQL storage. All database 
 
 Run the public welcome page at `/`, user registration/login at `/register` and `/login`, the user dashboard at `/dashboard`, and the admin console at `/admin` locally with `npm run dev`. Admins review bank-transfer orders at `/admin/orders`. All pages share the same origin. Use Vercel's local function runtime with the environment configured to exercise API routes end to end. Build the static UI with `npm run build`.
 
+All `/api/*` endpoints share a single Vercel catch-all function so the deployment stays within the Hobby plan function limit. Route implementations live under `server/api/`; the deployment entry point is `api/[...path].ts`.
+
 `SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_SECRET`, `LICENSE_SIGNING_PRIVATE_KEY`, and `HWID_HASH_SECRET` must only be configured in server environments. The Supabase anon key is public and is used only for Supabase Auth. RLS is enabled with no client-facing table policies; the service role is used only by server handlers after validating the signed-in, email-verified user.
 
 ## Endpoints

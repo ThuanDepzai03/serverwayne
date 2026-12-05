@@ -1,21 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ApiRequest, ApiResponse } from '../api/_lib/license.js';
+import type { ApiRequest, ApiResponse } from '../server/api/_lib/license.js';
 
 const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   limit: vi.fn(),
 }));
 
-vi.mock('../api/_lib/runtime.js', () => ({
+vi.mock('../server/api/_lib/runtime.js', () => ({
   getLicenseClient: () => ({ rpc: mocks.rpc }),
   getTrialRateLimiter: () => ({ limit: mocks.limit }),
 }));
 
-vi.mock('../api/_lib/customer.js', () => ({
+vi.mock('../server/api/_lib/customer.js', () => ({
   logCustomerApiFailure: vi.fn(),
 }));
 
-import handler from '../api/trial.js';
+import handler from '../server/api/trial.js';
 
 function responseHarness() {
   const result: { status?: number; body?: Record<string, unknown>; headers: Record<string, string> } = { headers: {} };

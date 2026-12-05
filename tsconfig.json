@@ -10,5 +10,5 @@
     "skipLibCheck": true,
     "types": ["node", "vitest/globals", "vite/client"]
   },
-  "include": ["api/**/*.ts", "tests/**/*.ts", "src/**/*.tsx", "vite.config.ts", "eslint.config.js"]
+  "include": ["api/**/*.ts", "server/**/*.ts", "tests/**/*.ts", "src/**/*.tsx", "vite.config.ts", "eslint.config.js"]
 }

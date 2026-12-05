@@ -7,7 +7,7 @@ import {
   type ApiRequest,
   type ApiResponse,
   type LicenseClient,
-} from '../api/_lib/license.js';
+} from '../server/api/_lib/license.js';
 
 const signingKeys = generateKeyPairSync('ed25519');
 const signingPrivateKey = signingKeys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
