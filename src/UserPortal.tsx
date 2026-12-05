@@ -136,6 +136,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [canResendConfirmation, setCanResendConfirmation] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -222,6 +223,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
     setLoading(true);
     setError('');
     setNotice('');
+    setCanResendConfirmation(false);
     try {
       if (page === 'register') {
         if (password !== confirmPassword) {
@@ -240,7 +242,8 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
           window.location.assign(redirect);
           return;
         }
-        setNotice('Đã gửi email xác minh. Hãy xác nhận email để tiếp tục đăng nhập.');
+        setCanResendConfirmation(true);
+        setNotice('Supabase đã nhận yêu cầu. Nếu email chưa xác minh, thư sẽ được gửi; nếu đã có tài khoản, hãy đăng nhập hoặc đặt lại mật khẩu.');
       } else {
         const { error: authError } = await supabase.auth.signInWithPassword({
           email: email.trim(),
@@ -252,6 +255,28 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
       }
     } catch (authError) {
       setError(authError instanceof Error ? authError.message : 'Không thể xác thực tài khoản.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function resendConfirmation() {
+    if (!supabase || !email.trim()) return;
+    setLoading(true);
+    setError('');
+    setNotice('');
+    try {
+      const returnTo = new URLSearchParams(window.location.search).get('returnTo');
+      const redirect = isInternalPath(returnTo) ? returnTo : '/dashboard';
+      const { error: resendError } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: { emailRedirectTo: `${window.location.origin}${redirect}` },
+      });
+      if (resendError) throw resendError;
+      setNotice('Nếu email chưa xác minh, hướng dẫn xác minh sẽ được gửi. Hãy kiểm tra cả thư mục Spam.');
+    } catch (resendError) {
+      setError(resendError instanceof Error ? resendError.message : 'Không thể gửi lại email xác minh.');
     } finally {
       setLoading(false);
     }
@@ -460,6 +485,16 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
                 {loading ? 'Đang xử lý…' : isRegister ? 'Tạo tài khoản' : 'Đăng nhập'} <ArrowRight size={16} />
               </button>
             </form>
+            {isRegister && canResendConfirmation && (
+              <button
+                className="portal-text-button"
+                type="button"
+                onClick={() => void resendConfirmation()}
+                disabled={loading || !email.trim()}
+              >
+                {loading ? 'Đang gửi…' : 'Gửi lại email xác minh'}
+              </button>
+            )}
             {!isRegister && <button className="portal-text-button" type="button" onClick={() => void resetPassword()} disabled={loading}>Quên mật khẩu?</button>}
             <div className="portal-auth-switch">
               {isRegister ? 'Đã có tài khoản?' : 'Chưa có tài khoản?'}{' '}
