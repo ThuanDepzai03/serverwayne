@@ -9,3 +9,5 @@ MCowBQYDK2VwAyEAuE6EHWQeTHQmnJvQwKLlOnvOW7y0CMNtemysr+ni2Ws=
 -----END PUBLIC KEY-----
 LICENSE_SIGNING_PRIVATE_KEY
 <PRIVATE: stored only in .env.local; never copy into C++ or share>
+UPSTASH_REDIS_REST_URL="https://fleet-macaw-37654.upstash.io"
+UPSTASH_REDIS_REST_TOKEN="AZMWAAIgcDE4NjlkZjQwYTg2Mjc0NzE3YTgxZjFjNWRkOTNkYzZjYg"

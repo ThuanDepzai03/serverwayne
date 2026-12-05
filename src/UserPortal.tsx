@@ -10,9 +10,11 @@ import {
   Clock3,
   Copy,
   CreditCard,
+  Download,
   KeyRound,
   LogOut,
   Plus,
+  Play,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -20,6 +22,7 @@ import {
   X,
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
+import { createDesktopActivationUrl } from './lib/desktop';
 
 type PortalPage = 'login' | 'register' | 'reset-password' | 'dashboard' | 'claim';
 type LicenseStatus = 'active' | 'expired' | 'revoked' | 'unactivated';
@@ -55,7 +58,12 @@ type PurchaseOrder = {
   license_key: string | null;
   created_at: string;
 };
-type DashboardData = { email: string | null; licenses: CustomerLicense[]; orders: PurchaseOrder[] };
+type DashboardData = {
+  email: string | null;
+  licenses: CustomerLicense[];
+  orders: PurchaseOrder[];
+  download_url: string;
+};
 type PaymentDetails = {
   bank_name: string;
   account_name: string;
@@ -64,9 +72,15 @@ type PaymentDetails = {
 };
 type ApiResult = Record<string, unknown> & {
   error?: string;
+  code?: string;
+  download_url?: string;
   licenses?: CustomerLicense[];
   orders?: PurchaseOrder[];
+  order?: PurchaseOrder;
+  payment?: PaymentDetails | null;
 };
+
+const adminTelegramUrl = 'https://t.me/+enKquWNQbLI1ZDE1';
 
 const plans = [
   { code: 'day', name: '1 ngày', duration: '24 giờ', price: 5000 },
@@ -90,13 +104,17 @@ function formatDate(value: string | null) {
 function readableError(code: string | undefined) {
   const messages: Record<string, string> = {
     unauthorized: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.',
-    payment_not_configured: 'Admin chưa cấu hình thông tin nhận chuyển khoản.',
     license_ineligible: 'License này chưa đủ điều kiện nhận thưởng.',
     already_claimed: 'Tài khoản, thiết bị hoặc license này đã nhận thưởng từ link.',
     owner_cannot_claim: 'Bạn không thể tự nhận thưởng từ link của mình.',
     claim_limit_reached: 'Link đã đủ số lượt nhận thưởng.',
     bonus_limit_reached: 'License đã đạt giới hạn thưởng tối đa 30 ngày.',
     share_unavailable: 'Link đã hết hạn hoặc không còn lượt nhận.',
+    license_inactive: 'License không hoạt động, đã hết hạn hoặc đã bị thu hồi.',
+    license_unavailable: 'Không tìm thấy license thuộc tài khoản này.',
+    activation_code_unavailable: 'Mã kích hoạt đã hết hạn hoặc đã được sử dụng.',
+    device_limit: 'License đã đạt giới hạn số thiết bị.',
+    rate_limit_unavailable: 'Tạm thời chưa thể tạo link kích hoạt. Vui lòng liên hệ admin.',
     rate_limited: 'Bạn thao tác quá nhanh. Vui lòng chờ một chút.',
     internal_error: 'Đã có lỗi máy chủ. Vui lòng thử lại sau.',
   };
@@ -134,7 +152,12 @@ function isInternalPath(value: string | null): value is string {
 export default function UserPortal({ page, code }: { page: PortalPage; code?: string }) {
   const [session, setSession] = useState<Session | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
-  const [dashboard, setDashboard] = useState<DashboardData>({ email: null, licenses: [], orders: [] });
+  const [dashboard, setDashboard] = useState<DashboardData>({
+    email: null,
+    licenses: [],
+    orders: [],
+    download_url: '/downloads/wayne.exe',
+  });
   const [loadingDashboard, setLoadingDashboard] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -147,6 +170,10 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [activeTab, setActiveTab] = useState<'overview' | 'licenses' | 'purchase' | 'share'>('overview');
   const [payment, setPayment] = useState<PaymentDetails | null>(null);
+  const [createdOrder, setCreatedOrder] = useState<PurchaseOrder | null>(null);
+  const [launchLicenseId, setLaunchLicenseId] = useState('');
+  const [launching, setLaunching] = useState(false);
+  const [activationCode, setActivationCode] = useState('');
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [claimCode, setClaimCode] = useState(code ?? '');
   const [claimLicenseId, setClaimLicenseId] = useState('');
@@ -194,6 +221,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
           email: typeof result.email === 'string' ? result.email : null,
           licenses: result.licenses ?? [],
           orders: result.orders ?? [],
+          download_url: typeof result.download_url === 'string' ? result.download_url : '/downloads/wayne.exe',
         });
       })
       .catch((requestError: unknown) => {
@@ -348,15 +376,25 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
     setError('');
     setNotice('');
     setPayment(null);
+    setCreatedOrder(null);
     setSelectedPlan(planCode);
     try {
       const result = await apiRequest('/api/user/orders', session.access_token, {
         method: 'POST',
         body: JSON.stringify({ plan_code: planCode }),
       });
-      setPayment(result.payment as PaymentDetails);
-      setNotice('Đơn chuyển khoản đã được tạo. Nhập đúng nội dung chuyển khoản để admin xác nhận.');
-      await refreshDashboard();
+      const order = result.order;
+      if (!order) throw new Error('internal_error');
+      setCreatedOrder(order);
+      setPayment(result.payment ?? null);
+      setDashboard((current) => ({
+        ...current,
+        orders: [order, ...current.orders.filter((existingOrder) => existingOrder.id !== order.id)],
+      }));
+      setNotice(result.payment
+        ? 'Đơn mua đã được tạo. Hoàn tất thanh toán theo thông tin bên dưới.'
+        : 'Đã gửi yêu cầu mua key cho admin. Liên hệ qua Telegram để thanh toán và kích hoạt.');
+      setActiveTab(result.payment ? 'purchase' : 'licenses');
     } catch (orderError) {
       setError(readableError(orderError instanceof Error ? orderError.message : undefined));
     } finally {
@@ -394,7 +432,40 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
       email: typeof result.email === 'string' ? result.email : null,
       licenses: result.licenses ?? [],
       orders: result.orders ?? [],
+      download_url: typeof result.download_url === 'string' ? result.download_url : '/downloads/wayne.exe',
     });
+  }
+
+  async function launchTool(licenseId: string) {
+    if (!session) return;
+    const license = dashboard.licenses.find((entry) => entry.license_id === licenseId);
+    if (!license || license.status !== 'active') {
+      setError('Chỉ có thể khởi động tool với license đang hoạt động.');
+      return;
+    }
+
+    setLaunching(true);
+    setError('');
+    setNotice('');
+    setActivationCode('');
+    try {
+      const result = await apiRequest('/api/user/licenses/desktop-code', session.access_token, {
+        method: 'POST',
+        body: JSON.stringify({ license_id: license.license_id }),
+      });
+      if (typeof result.code !== 'string') throw new Error('internal_error');
+      const codeValue = result.code;
+      setActivationCode(codeValue);
+      setNotice('Đang mở Wayne External. Mã chỉ dùng một lần và hết hạn sau 5 phút.');
+      window.setTimeout(() => {
+        setActivationCode((current) => current === codeValue ? '' : current);
+      }, 5 * 60 * 1000);
+      window.location.assign(createDesktopActivationUrl(codeValue));
+    } catch (launchError) {
+      setError(readableError(launchError instanceof Error ? launchError.message : undefined));
+    } finally {
+      setLaunching(false);
+    }
   }
 
   async function createShareLink(licenseId: string) {
@@ -576,7 +647,11 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
   }
 
   const activeLicenses = dashboard.licenses.filter((license) => license.status === 'active').length;
+  const activeLicenseList = dashboard.licenses.filter((license) => license.status === 'active');
+  const selectedLaunchLicense = activeLicenseList.find((license) => license.license_id === launchLicenseId)
+    ?? activeLicenseList[0];
   const trialLicenses = dashboard.licenses.filter((license) => license.plan === 'trial' && license.status === 'active');
+  const contactOrder = createdOrder ?? dashboard.orders.find((order) => order.status === 'pending') ?? null;
   return (
     <main className="portal-dashboard">
       <aside className="portal-sidebar">
@@ -591,6 +666,35 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
           <button className={activeTab === 'purchase' ? 'active' : ''} onClick={() => setActiveTab('purchase')}><CreditCard size={17} /> Mua thêm key</button>
           <button className={activeTab === 'share' ? 'active' : ''} onClick={() => setActiveTab('share')}><Share2 size={17} /> Share nhận thưởng</button>
         </nav>
+        <div className="portal-tool-actions">
+          <a className="portal-tool-button portal-tool-download" href={dashboard.download_url} download>
+            <Download size={15} /> Download Tool
+          </a>
+          {activeLicenseList.length > 1 && (
+            <label className="portal-launch-license">
+              <span>License để khởi động</span>
+              <select
+                value={selectedLaunchLicense?.license_id ?? ''}
+                onChange={(event) => setLaunchLicenseId(event.currentTarget.value)}
+              >
+                {activeLicenseList.map((license) => (
+                  <option key={license.license_id} value={license.license_id}>
+                    {license.plan === 'lifetime' ? 'Lifetime' : license.plan} · {license.key}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            className="portal-tool-button portal-tool-launch"
+            onClick={() => void launchTool(selectedLaunchLicense?.license_id ?? '')}
+            disabled={launching || !selectedLaunchLicense}
+            title={!selectedLaunchLicense ? 'Cần license đang hoạt động' : undefined}
+          >
+            <Play size={15} /> {launching ? 'Đang mở…' : 'Launch / Khởi động Tool'}
+          </button>
+          {!selectedLaunchLicense && <small className="portal-tool-help">Cần license đang hoạt động để khởi động.</small>}
+        </div>
         <div className="portal-sidebar-bottom">
           <div className="portal-user-mini"><span className="portal-avatar"><UserRound size={17} /></span><span>{dashboard.email ?? session?.user.email}</span></div>
           <button className="portal-signout" onClick={() => void signOut()}><LogOut size={15} /> Đăng xuất</button>
@@ -605,6 +709,20 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         <div className="portal-content">
           {error && <div className="portal-alert portal-alert-error"><X size={15} />{error}</div>}
           {notice && <div className="portal-alert portal-alert-success"><Check size={15} />{notice}</div>}
+          {activationCode && (
+            <section className="portal-launch-fallback" role="status">
+              <div>
+                <span className="portal-kicker">WAYNE EXTERNAL · WINDOWS</span>
+                <h2>Tool chưa mở?</h2>
+                <p>Nếu bạn đang dùng điện thoại, mở dashboard này trên máy Windows rồi nhấn Launch Tool. Mã hiện tại chỉ dùng một lần và hết hạn sau 5 phút.</p>
+              </div>
+              <code>{activationCode}</code>
+              <button onClick={() => void copyText(activationCode, 'activation-code')}>
+                {copied === 'activation-code' ? <Check size={14} /> : <KeyRound size={14} />}
+                {copied === 'activation-code' ? 'Đã sao chép mã' : 'Sao chép mã'}
+              </button>
+            </section>
+          )}
           {loadingDashboard ? <div className="portal-loading"><span className="portal-spinner" /> Đang tải dashboard…</div> : null}
 
           {activeTab === 'overview' && <>
@@ -635,6 +753,20 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
               {dashboard.licenses.map((license) => <LicenseCard key={license.license_id} license={license} />)}
               {!dashboard.licenses.length && <EmptyState icon={<KeyRound size={20} />} title="Chưa có license" description="Bạn có thể chọn gói mua hoặc kích hoạt trial bằng ứng dụng Wayne." action="Xem các gói key" onClick={() => setActiveTab('purchase')} />}
             </div>
+            <section className="portal-contact-card">
+              <div>
+                <span className="portal-kicker">THANH TOÁN & KÍCH HOẠT</span>
+                <h2>Liên hệ admin để hoàn tất đơn</h2>
+                <p>
+                  {contactOrder
+                    ? <>Gửi mã đơn <code>{contactOrder.transfer_reference}</code> cho admin để xác nhận thanh toán và kích hoạt key.</>
+                    : 'Chọn gói mua trước, sau đó gửi mã đơn cho admin để xác nhận thanh toán và kích hoạt key.'}
+                </p>
+              </div>
+              <a href={adminTelegramUrl} target="_blank" rel="noopener noreferrer">
+                Liên hệ admin trên Telegram <ArrowRight size={14} />
+              </a>
+            </section>
             <section className="portal-link-license">
               <div><span className="portal-kicker">ĐÃ CÓ KEY?</span><strong>Liên kết license vào tài khoản</strong><p>Nhập key mà bạn đã nhận từ ứng dụng để quản lý và nhận share reward.</p></div>
               <div><input value={licenseKeyInput} onChange={(event) => setLicenseKeyInput(event.currentTarget.value)} placeholder="Dán license key" aria-label="License key cần liên kết" /><button onClick={() => void linkLicense()} disabled={loading || !licenseKeyInput.trim()}>Liên kết <ArrowRight size={14} /></button></div>
@@ -664,6 +796,9 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
                 <div><dt>Nội dung chuyển khoản</dt><dd>{payment.transfer_note} <button aria-label="Sao chép nội dung chuyển khoản" onClick={() => void copyText(payment.transfer_note, 'reference')}>{copied === 'reference' ? <Check size={14} /> : <Copy size={14} />}</button></dd></div>
               </dl>
               <span className="portal-payment-footnote"><Clock3 size={14} /> Đơn sẽ ở trạng thái chờ xác nhận sau khi tạo.</span>
+              <a className="portal-contact-link" href={adminTelegramUrl} target="_blank" rel="noopener noreferrer">
+                Cần hỗ trợ? Liên hệ admin trên Telegram <ArrowRight size={14} />
+              </a>
             </section>}
             <div className="portal-section-heading"><div><span className="portal-kicker">ĐƠN CỦA BẠN</span><h2>Lịch sử mua</h2></div></div>
             <OrderList orders={dashboard.orders} />

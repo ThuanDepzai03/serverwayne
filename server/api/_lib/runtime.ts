@@ -63,3 +63,39 @@ export function getCustomerActionRateLimiter() {
     prefix: 'license:customer-action',
   });
 }
+
+export function getDesktopCodeRateLimiter() {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return undefined;
+  return new Ratelimit({
+    redis: new Redis({ url, token }),
+    limiter: Ratelimit.slidingWindow(5, '1 m'),
+    analytics: false,
+    prefix: 'license:desktop-code',
+  });
+}
+
+export function getDesktopExchangeRateLimiter() {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return undefined;
+  return new Ratelimit({
+    redis: new Redis({ url, token }),
+    limiter: Ratelimit.slidingWindow(10, '1 m'),
+    analytics: false,
+    prefix: 'license:desktop-exchange',
+  });
+}
+
+export function getDesktopValidateRateLimiter() {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return undefined;
+  return new Ratelimit({
+    redis: new Redis({ url, token }),
+    limiter: Ratelimit.slidingWindow(30, '1 m'),
+    analytics: false,
+    prefix: 'license:desktop-validate',
+  });
+}

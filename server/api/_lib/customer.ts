@@ -1,4 +1,4 @@
-import { createPrivateKey, randomBytes, sign } from 'node:crypto';
+import { createHash, createPrivateKey, randomBytes, sign } from 'node:crypto';
 import type { ApiRequest, ApiResponse } from './license.js';
 import { hashHwid, isValidHwid, maskLicenseKey, normalizeHwid } from './hwid.js';
 
@@ -26,6 +26,9 @@ type CustomerHandlerOptions = {
   client: CustomerClient;
   env: NodeJS.ProcessEnv;
   rateLimiter?: RateLimiter;
+  desktopCodeRateLimiter?: RateLimiter;
+  desktopExchangeRateLimiter?: RateLimiter;
+  desktopValidateRateLimiter?: RateLimiter;
 };
 
 function send(res: ApiResponse, status: number, body: Record<string, unknown>) {
@@ -117,6 +120,7 @@ function signAccountLicense(
   return {
     valid: true,
     license_id: license.id,
+    key: maskLicenseKey(license.key),
     key_masked: maskLicenseKey(license.key),
     hwid,
     plan: license.plan,
@@ -175,7 +179,14 @@ function mappedShareError(error: unknown): { status: number; code: string } {
   return { status: 500, code: 'internal_error' };
 }
 
-export function createCustomerHandlers({ client, env, rateLimiter }: CustomerHandlerOptions) {
+export function createCustomerHandlers({
+  client,
+  env,
+  rateLimiter,
+  desktopCodeRateLimiter,
+  desktopExchangeRateLimiter,
+  desktopValidateRateLimiter,
+}: CustomerHandlerOptions) {
   const dashboard = async (req: ApiRequest, res: ApiResponse) => {
     if (req.method !== 'GET') {
       res.setHeader('Allow', 'GET');
@@ -190,7 +201,11 @@ export function createCustomerHandlers({ client, env, rateLimiter }: CustomerHan
       return send(res, 500, { error: 'internal_error' });
     }
     if (!record(data)) return send(res, 500, { error: 'internal_error' });
-    return send(res, 200, { ...maskDashboard(data), email: user.email ?? null });
+    return send(res, 200, {
+      ...maskDashboard(data),
+      email: user.email ?? null,
+      download_url: env.WAYNE_DOWNLOAD_URL || '/downloads/wayne.exe',
+    });
   };
 
   const createOrder = async (req: ApiRequest, res: ApiResponse) => {
@@ -203,9 +218,6 @@ export function createCustomerHandlers({ client, env, rateLimiter }: CustomerHan
     if (!record(req.body) ||
         !['day', 'month', 'three_months', 'lifetime'].includes(String(req.body.plan_code))) {
       return send(res, 400, { error: 'invalid_request' });
-    }
-    if (!env.PAYMENT_BANK_NAME || !env.PAYMENT_ACCOUNT_NAME || !env.PAYMENT_ACCOUNT_NUMBER) {
-      return send(res, 503, { error: 'payment_not_configured' });
     }
     if (!(await isRateLimited(req, rateLimiter)).success) {
       return send(res, 429, { error: 'rate_limited' });
@@ -222,14 +234,17 @@ export function createCustomerHandlers({ client, env, rateLimiter }: CustomerHan
       return send(res, 500, { error: 'internal_error' });
     }
     if (!record(data)) return send(res, 500, { error: 'internal_error' });
+    const paymentConfigured = Boolean(
+      env.PAYMENT_BANK_NAME && env.PAYMENT_ACCOUNT_NAME && env.PAYMENT_ACCOUNT_NUMBER,
+    );
     return send(res, 201, {
       order: data,
-      payment: {
+      payment: paymentConfigured ? {
         bank_name: env.PAYMENT_BANK_NAME,
         account_name: env.PAYMENT_ACCOUNT_NAME,
         account_number: env.PAYMENT_ACCOUNT_NUMBER,
         transfer_note: transferReference,
-      },
+      } : null,
     });
   };
 
@@ -388,6 +403,143 @@ export function createCustomerHandlers({ client, env, rateLimiter }: CustomerHan
         : send(res, 500, { valid: false, error: 'internal_error' });
     };
 
+  const createDesktopActivationCode = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    const user = await authenticatedUser(req, client);
+    if (!user) return send(res, 401, { error: 'unauthorized' });
+    if (!record(req.body) || !validLicenseId(req.body.license_id)) {
+      return send(res, 400, { error: 'invalid_request' });
+    }
+    if (!desktopCodeRateLimiter) return send(res, 503, { error: 'rate_limit_unavailable' });
+    const [ipLimit, userLimit] = await Promise.all([
+      desktopCodeRateLimiter.limit(`ip:${requestIdentifier(req)}`),
+      desktopCodeRateLimiter.limit(`user:${user.id}`),
+    ]);
+    if (!ipLimit.success || !userLimit.success) return send(res, 429, { error: 'rate_limited' });
+
+    const code = randomBytes(32).toString('base64url');
+    const codeHash = createHash('sha256').update(code, 'utf8').digest('hex');
+    const { data, error } = await client.rpc('customer_create_desktop_activation_code', {
+      p_user_id: user.id,
+      p_license_id: req.body.license_id,
+      p_code_hash: codeHash,
+    });
+    if (error) {
+      logCustomerApiFailure(req, '/api/user/licenses/desktop-code', 'customer_create_desktop_activation_code RPC', error);
+      return send(res, 500, { error: 'internal_error' });
+    }
+    if (!record(data) || data.ok !== true) {
+      return data && record(data) && data.reason === 'license_inactive'
+        ? send(res, 409, { error: 'license_inactive' })
+        : send(res, 404, { error: 'license_unavailable' });
+    }
+    return send(res, 200, {
+      ok: true,
+      code,
+      expires_at: typeof data.expires_at === 'string' ? data.expires_at : undefined,
+    });
+  };
+
+  const exchangeDesktopActivationCode = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    if (!record(req.body) ||
+        typeof req.body.code !== 'string' ||
+        !/^[A-Za-z0-9_-]{20,128}$/.test(req.body.code) ||
+        typeof req.body.hwid !== 'string' ||
+        !isValidHwid(req.body.hwid)) {
+      return send(res, 400, { valid: false, error: 'invalid_request' });
+    }
+    if (!desktopExchangeRateLimiter) {
+      return send(res, 503, { valid: false, error: 'rate_limit_unavailable' });
+    }
+    if (!(await isRateLimited(req, desktopExchangeRateLimiter)).success) {
+      return send(res, 429, { valid: false, error: 'rate_limited' });
+    }
+    if (!env.HWID_HASH_SECRET || !env.LICENSE_SIGNING_PRIVATE_KEY) {
+      logCustomerApiFailure(
+        req,
+        '/api/user/licenses/desktop-exchange',
+        'configuration',
+        new Error('Desktop exchange configuration is missing'),
+      );
+      return send(res, 500, { valid: false, error: 'internal_error' });
+    }
+
+    const codeHash = createHash('sha256').update(req.body.code, 'utf8').digest('hex');
+    const hwid = normalizeHwid(req.body.hwid);
+    const { data, error } = await client.rpc('exchange_desktop_activation_code', {
+      p_code_hash: codeHash,
+      p_hwid_hash: hashHwid(hwid, env.HWID_HASH_SECRET),
+    });
+    if (error) {
+      logCustomerApiFailure(req, '/api/user/licenses/desktop-exchange', 'exchange_desktop_activation_code RPC', error);
+      return send(res, 500, { valid: false, error: 'internal_error' });
+    }
+    if (!record(data) || data.valid !== true || !record(data.license)) {
+      const reason = record(data) && typeof data.reason === 'string' ? data.reason : '';
+      if (reason === 'device_limit') return send(res, 409, { valid: false, error: 'device_limit' });
+      if (reason === 'license_inactive') return send(res, 409, { valid: false, error: 'license_inactive' });
+      return send(res, 410, { valid: false, error: 'activation_code_unavailable' });
+    }
+
+    const signed = signAccountLicense(data.license, hwid, env.LICENSE_SIGNING_PRIVATE_KEY);
+    return signed
+      ? send(res, 200, signed)
+      : send(res, 500, { valid: false, error: 'internal_error' });
+  };
+
+  const validateDesktopLicense = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return send(res, 405, { valid: false, error: 'method_not_allowed' });
+    }
+    if (!record(req.body) ||
+        !validLicenseId(req.body.license_id) ||
+        typeof req.body.hwid !== 'string' ||
+        !isValidHwid(req.body.hwid)) {
+      return send(res, 400, { valid: false, error: 'invalid_request' });
+    }
+    if (!desktopValidateRateLimiter) {
+      return send(res, 503, { valid: false, error: 'rate_limit_unavailable' });
+    }
+    if (!(await isRateLimited(req, desktopValidateRateLimiter)).success) {
+      return send(res, 429, { valid: false, error: 'rate_limited' });
+    }
+    if (!env.HWID_HASH_SECRET || !env.LICENSE_SIGNING_PRIVATE_KEY) {
+      logCustomerApiFailure(
+        req,
+        '/api/user/licenses/desktop-validate',
+        'configuration',
+        new Error('Desktop validation configuration is missing'),
+      );
+      return send(res, 500, { valid: false, error: 'internal_error' });
+    }
+
+    const hwid = normalizeHwid(req.body.hwid);
+    const { data, error } = await client.rpc('validate_desktop_license', {
+      p_license_id: req.body.license_id,
+      p_hwid_hash: hashHwid(hwid, env.HWID_HASH_SECRET),
+    });
+    if (error) {
+      logCustomerApiFailure(req, '/api/user/licenses/desktop-validate', 'validate_desktop_license RPC', error);
+      return send(res, 500, { valid: false, error: 'internal_error' });
+    }
+    if (!record(data) || data.valid !== true || !record(data.license)) {
+      return send(res, 200, { valid: false });
+    }
+
+    const signed = signAccountLicense(data.license, hwid, env.LICENSE_SIGNING_PRIVATE_KEY);
+    return signed
+      ? send(res, 200, signed)
+      : send(res, 500, { valid: false, error: 'internal_error' });
+  };
+
   const getShareLink = async (req: ApiRequest, res: ApiResponse) => {
     if (req.method !== 'GET') {
       res.setHeader('Allow', 'GET');
@@ -413,6 +565,9 @@ export function createCustomerHandlers({ client, env, rateLimiter }: CustomerHan
     linkLicense,
     createShareLink,
     claimShareReward,
+    createDesktopActivationCode,
+    exchangeDesktopActivationCode,
+    validateDesktopLicense,
     getShareLink,
     activateAccountLicense: accountLicense('activate_account_license'),
     validateAccountLicense: accountLicense('validate_account_license'),

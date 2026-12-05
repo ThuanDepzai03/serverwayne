@@ -18,6 +18,9 @@ import userOrders from '../server/api/user/orders.js';
 import userLicenseLink from '../server/api/user/licenses/link.js';
 import userLicenseActivate from '../server/api/user/licenses/activate.js';
 import userLicenseValidate from '../server/api/user/licenses/validate.js';
+import userDesktopCode from '../server/api/user/licenses/desktop-code.js';
+import userDesktopExchange from '../server/api/user/licenses/desktop-exchange.js';
+import userDesktopValidate from '../server/api/user/licenses/desktop-validate.js';
 import licenseSigningPublicKey from '../server/api/license/signing-public-key.js';
 import type { ApiRequest, ApiResponse } from '../server/api/_lib/license.js';
 
@@ -40,6 +43,9 @@ const staticRoutes: Record<string, RouteHandler> = {
   'user/licenses/link': userLicenseLink,
   'user/licenses/activate': userLicenseActivate,
   'user/licenses/validate': userLicenseValidate,
+  'user/licenses/desktop-code': userDesktopCode,
+  'user/licenses/desktop-exchange': userDesktopExchange,
+  'user/licenses/desktop-validate': userDesktopValidate,
   'license/signing-public-key': licenseSigningPublicKey,
 };
 

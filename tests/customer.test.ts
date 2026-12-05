@@ -1,4 +1,4 @@
-import { createHmac, generateKeyPairSync, verify } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync, verify } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createCustomerHandlers, type CustomerClient } from '../server/api/_lib/customer.js';
 import { createAdminLicenseHandlers, type ApiRequest, type ApiResponse } from '../server/api/_lib/license.js';
@@ -86,7 +86,10 @@ describe('customer portal API handlers', () => {
         orders: [{ id: 'order-1', license_key: 'secret-order-key-5678' }],
       },
     });
-    const handlers = createCustomerHandlers({ client: fake.client, env: {} });
+    const handlers = createCustomerHandlers({
+      client: fake.client,
+      env: { WAYNE_DOWNLOAD_URL: 'https://downloads.example.com/wayne.exe' },
+    });
     const { response, result } = responseHarness();
 
     await handlers.dashboard(request('GET', undefined, 'Bearer access-token'), response);
@@ -97,6 +100,7 @@ describe('customer portal API handlers', () => {
     expect(result.body?.orders).toEqual([
       expect.objectContaining({ license_key: '****5678' }),
     ]);
+    expect(result.body?.download_url).toBe('https://downloads.example.com/wayne.exe');
     expect(JSON.stringify(result.body)).not.toContain('secret-license-key-1234');
     expect(JSON.stringify(result.body)).not.toContain('secret-order-key-5678');
   });
@@ -154,10 +158,10 @@ describe('customer portal API handlers', () => {
     expect(result.body).toMatchObject({
       valid: true,
       license_id: licenseId,
+      key: '****1234',
       key_masked: '****1234',
       hwid: 'device-hwid',
     });
-    expect(result.body?.key).toBeUndefined();
     const payload = JSON.stringify([licenseId, 'device-hwid', 'trial', expiresAt]);
     expect(result.body?.signed_payload).toBe(payload);
     expect(verify(
@@ -166,6 +170,192 @@ describe('customer portal API handlers', () => {
       signingKeys.publicKey,
       Buffer.from(String(result.body?.signature), 'base64'),
     )).toBe(true);
+  });
+
+  it('creates a short-lived desktop code only for an authenticated account license', async () => {
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+    const fake = customerClient({ user: verifiedUser, rpcData: { ok: true, expires_at: expiresAt } });
+    const limiter = { limit: vi.fn().mockResolvedValue({ success: true }) };
+    const handlers = createCustomerHandlers({
+      client: fake.client,
+      env: {},
+      desktopCodeRateLimiter: limiter,
+    });
+    const { response, result } = responseHarness();
+
+    await handlers.createDesktopActivationCode(request('POST', { license_id: licenseId }, 'Bearer access-token'), response);
+
+    const code = String(result.body?.code);
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ ok: true, expires_at: expiresAt });
+    expect(code).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(fake.rpc).toHaveBeenCalledWith('customer_create_desktop_activation_code', {
+      p_user_id: verifiedUser.id,
+      p_license_id: licenseId,
+      p_code_hash: createHash('sha256').update(code).digest('hex'),
+    });
+    expect(limiter.limit).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not create desktop codes for inactive licenses', async () => {
+    const fake = customerClient({ user: verifiedUser, rpcData: { ok: false, reason: 'license_inactive' } });
+    const handlers = createCustomerHandlers({
+      client: fake.client,
+      env: {},
+      desktopCodeRateLimiter: { limit: vi.fn().mockResolvedValue({ success: true }) },
+    });
+    const { response, result } = responseHarness();
+
+    await handlers.createDesktopActivationCode(request('POST', { license_id: licenseId }, 'Bearer access-token'), response);
+
+    expect(result.status).toBe(409);
+    expect(result.body).toEqual({ error: 'license_inactive' });
+  });
+
+  it('exchanges a one-time desktop code without Supabase login and signs the account license', async () => {
+    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+    const code = 'x'.repeat(43);
+    const secret = 'private-hwid-hash-secret';
+    const fake = customerClient({
+      rpcData: {
+        valid: true,
+        license: { id: licenseId, key: 'secret-license-key-1234', plan: 'month', expires_at: expiresAt },
+      },
+    });
+    const handlers = createCustomerHandlers({
+      client: fake.client,
+      env: { HWID_HASH_SECRET: secret, LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey },
+      desktopExchangeRateLimiter: { limit: vi.fn().mockResolvedValue({ success: true }) },
+    });
+    const { response, result } = responseHarness();
+
+    await handlers.exchangeDesktopActivationCode(request('POST', {
+      code,
+      hwid: '  device-hwid  ',
+    }), response);
+
+    expect(fake.getUser).not.toHaveBeenCalled();
+    expect(fake.rpc).toHaveBeenCalledWith('exchange_desktop_activation_code', {
+      p_code_hash: createHash('sha256').update(code).digest('hex'),
+      p_hwid_hash: createHmac('sha256', secret).update('device-hwid').digest('hex'),
+    });
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      valid: true,
+      license_id: licenseId,
+      key: '****1234',
+      key_masked: '****1234',
+      hwid: 'device-hwid',
+    });
+    const payload = JSON.stringify([licenseId, 'device-hwid', 'month', expiresAt]);
+    expect(result.body?.signed_payload).toBe(payload);
+    expect(verify(
+      null,
+      Buffer.from(payload, 'utf8'),
+      signingKeys.publicKey,
+      Buffer.from(String(result.body?.signature), 'base64'),
+    )).toBe(true);
+  });
+
+  it('validates a saved desktop license and signs the current HWID without account login', async () => {
+    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+    const secret = 'private-hwid-hash-secret';
+    const fake = customerClient({
+      rpcData: {
+        valid: true,
+        license: { id: licenseId, key: 'secret-license-key-1234', plan: 'month', expires_at: expiresAt },
+      },
+    });
+    const limiter = { limit: vi.fn().mockResolvedValue({ success: true }) };
+    const handlers = createCustomerHandlers({
+      client: fake.client,
+      env: { HWID_HASH_SECRET: secret, LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey },
+      desktopValidateRateLimiter: limiter,
+    });
+    const { response, result } = responseHarness();
+
+    await handlers.validateDesktopLicense(request('POST', {
+      license_id: licenseId,
+      hwid: '  device-hwid  ',
+    }), response);
+
+    expect(fake.getUser).not.toHaveBeenCalled();
+    expect(fake.rpc).toHaveBeenCalledWith('validate_desktop_license', {
+      p_license_id: licenseId,
+      p_hwid_hash: createHmac('sha256', secret).update('device-hwid').digest('hex'),
+    });
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({
+      valid: true,
+      license_id: licenseId,
+      key: '****1234',
+      hwid: 'device-hwid',
+    });
+    const payload = JSON.stringify([licenseId, 'device-hwid', 'month', expiresAt]);
+    expect(result.body?.signed_payload).toBe(payload);
+    expect(verify(
+      null,
+      Buffer.from(payload, 'utf8'),
+      signingKeys.publicKey,
+      Buffer.from(String(result.body?.signature), 'base64'),
+    )).toBe(true);
+    expect(limiter.limit).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails closed when desktop license validation is not rate limited', async () => {
+    const fake = customerClient({});
+    const handlers = createCustomerHandlers({ client: fake.client, env: {} });
+    const { response, result } = responseHarness();
+
+    await handlers.validateDesktopLicense(request('POST', {
+      license_id: licenseId,
+      hwid: 'device-hwid',
+    }), response);
+
+    expect(result.status).toBe(503);
+    expect(result.body).toEqual({ valid: false, error: 'rate_limit_unavailable' });
+    expect(fake.rpc).not.toHaveBeenCalled();
+  });
+
+  it('rejects expired or already-used desktop codes and enforces device limits', async () => {
+    const rateLimiter = { limit: vi.fn().mockResolvedValue({ success: true }) };
+    const handler = createCustomerHandlers({
+      client: customerClient({ rpcData: { valid: false, reason: 'activation_code_unavailable' } }).client,
+      env: { HWID_HASH_SECRET: 'private-hwid-hash-secret', LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey },
+      desktopExchangeRateLimiter: rateLimiter,
+    });
+    const unavailable = responseHarness();
+    await handler.exchangeDesktopActivationCode(request('POST', {
+      code: 'x'.repeat(43),
+      hwid: 'device-hwid',
+    }), unavailable.response);
+    expect(unavailable.result.status).toBe(410);
+    expect(unavailable.result.body).toEqual({ valid: false, error: 'activation_code_unavailable' });
+
+    const limitedHandler = createCustomerHandlers({
+      client: customerClient({ rpcData: { valid: false, reason: 'device_limit' } }).client,
+      env: { HWID_HASH_SECRET: 'private-hwid-hash-secret', LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey },
+      desktopExchangeRateLimiter: rateLimiter,
+    });
+    const limited = responseHarness();
+    await limitedHandler.exchangeDesktopActivationCode(request('POST', {
+      code: 'y'.repeat(43),
+      hwid: 'device-hwid',
+    }), limited.response);
+    expect(limited.result.status).toBe(409);
+    expect(limited.result.body).toEqual({ valid: false, error: 'device_limit' });
+  });
+
+  it('fails closed when desktop activation rate limiting is not configured', async () => {
+    const fake = customerClient({ user: verifiedUser });
+    const handlers = createCustomerHandlers({ client: fake.client, env: {} });
+    const { response, result } = responseHarness();
+
+    await handlers.createDesktopActivationCode(request('POST', { license_id: licenseId }, 'Bearer access-token'), response);
+
+    expect(result.status).toBe(503);
+    expect(result.body).toEqual({ error: 'rate_limit_unavailable' });
+    expect(fake.rpc).not.toHaveBeenCalled();
   });
 
   it('rejects malformed account activation before calling the database', async () => {
@@ -202,16 +392,26 @@ describe('customer portal API handlers', () => {
     });
   });
 
-  it('does not create an order before payment destination details are configured', async () => {
-    const fake = customerClient({ user: verifiedUser });
+  it('creates a pending order for manual Telegram payment when bank details are not configured', async () => {
+    const fake = customerClient({
+      user: verifiedUser,
+      rpcData: { id: 'order-manual', plan_code: 'day', transfer_reference: 'WAYNE-0123456789AB' },
+    });
     const handlers = createCustomerHandlers({ client: fake.client, env: {} });
     const { response, result } = responseHarness();
 
     await handlers.createOrder(request('POST', { plan_code: 'day' }, 'Bearer access-token'), response);
 
-    expect(result.status).toBe(503);
-    expect(result.body).toEqual({ error: 'payment_not_configured' });
-    expect(fake.rpc).not.toHaveBeenCalled();
+    expect(result.status).toBe(201);
+    expect(fake.rpc).toHaveBeenCalledWith('customer_create_purchase_order', {
+      p_user_id: verifiedUser.id,
+      p_plan_code: 'day',
+      p_transfer_reference: expect.stringMatching(/^WAYNE-[A-F0-9]{12}$/),
+    });
+    expect(result.body).toMatchObject({
+      order: { id: 'order-manual' },
+      payment: null,
+    });
   });
 
   it('claims a share reward by owned license ID and rejects duplicate claims', async () => {

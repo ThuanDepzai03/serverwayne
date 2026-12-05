@@ -80,7 +80,7 @@ begin
   from public.licenses
   where key = p_key
   for update;
-  if not found or license.revoked or license.owner_user_id is not null then
+  if not found or license.revoked then
     return jsonb_build_object('valid', false);
   end if;
 
@@ -155,7 +155,6 @@ begin
   select * into license
   from public.licenses
   where key = p_key
-    and owner_user_id is null
     and not revoked
     and (plan = 'lifetime' or expires_at > statement_timestamp())
     and exists (

@@ -5,11 +5,17 @@ const mocks = vi.hoisted(() => ({
   shareCreate: vi.fn().mockResolvedValue(undefined),
   shareLink: vi.fn().mockResolvedValue(undefined),
   signingPublicKey: vi.fn().mockResolvedValue(undefined),
+  desktopCode: vi.fn().mockResolvedValue(undefined),
+  desktopExchange: vi.fn().mockResolvedValue(undefined),
+  desktopValidate: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../server/api/share/create.js', () => ({ default: mocks.shareCreate }));
 vi.mock('../server/api/share/[code].js', () => ({ default: mocks.shareLink }));
 vi.mock('../server/api/license/signing-public-key.js', () => ({ default: mocks.signingPublicKey }));
+vi.mock('../server/api/user/licenses/desktop-code.js', () => ({ default: mocks.desktopCode }));
+vi.mock('../server/api/user/licenses/desktop-exchange.js', () => ({ default: mocks.desktopExchange }));
+vi.mock('../server/api/user/licenses/desktop-validate.js', () => ({ default: mocks.desktopValidate }));
 
 import handler from '../api/router.js';
 
@@ -63,5 +69,34 @@ describe('Vercel API catch-all router', () => {
     await handler(req, response);
 
     expect(mocks.signingPublicKey).toHaveBeenCalledWith(req, response);
+  });
+
+  it('routes desktop-code, exchange, and validation through the shared function', async () => {
+    const codeRequest = {
+      method: 'POST',
+      headers: {},
+      query: { path: ['user', 'licenses', 'desktop-code'] },
+    } as ApiRequest;
+    const exchangeRequest = {
+      method: 'POST',
+      headers: {},
+      query: { path: ['user', 'licenses', 'desktop-exchange'] },
+    } as ApiRequest;
+    const validateRequest = {
+      method: 'POST',
+      headers: {},
+      query: { path: ['user', 'licenses', 'desktop-validate'] },
+    } as ApiRequest;
+    const codeResponse = responseHarness();
+    const exchangeResponse = responseHarness();
+    const validateResponse = responseHarness();
+
+    await handler(codeRequest, codeResponse.response);
+    await handler(exchangeRequest, exchangeResponse.response);
+    await handler(validateRequest, validateResponse.response);
+
+    expect(mocks.desktopCode).toHaveBeenCalledWith(codeRequest, codeResponse.response);
+    expect(mocks.desktopExchange).toHaveBeenCalledWith(exchangeRequest, exchangeResponse.response);
+    expect(mocks.desktopValidate).toHaveBeenCalledWith(validateRequest, validateResponse.response);
   });
 });
