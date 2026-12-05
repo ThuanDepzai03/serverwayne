@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { supabase } from './lib/supabase';
 import { createDesktopActivationUrl } from './lib/desktop';
+import { calculateUsdEquivalentCents } from './pricing';
 
 type PortalPage = 'login' | 'register' | 'reset-password' | 'dashboard' | 'claim';
 type LicenseStatus = 'active' | 'expired' | 'revoked' | 'unactivated';
@@ -91,6 +92,14 @@ const plans = [
 
 function formatPrice(value: number) {
   return `${new Intl.NumberFormat('en-US').format(value)} VND`;
+}
+
+function formatUsdEquivalent(value: number) {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: 2,
+  }).format(calculateUsdEquivalentCents(value) / 100);
 }
 
 function formatDate(value: string | null) {
@@ -782,10 +791,14 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
                 {'featured' in plan && plan.featured && <span className="portal-plan-badge">MOST POPULAR</span>}
                 <span className="portal-plan-duration">{plan.duration}</span>
                 <h2>{plan.name}</h2>
-                <strong>{formatPrice(plan.price)}</strong>
+                <strong className="portal-plan-price">
+                  <span>{formatPrice(plan.price)}</span>
+                  <small title="USD equivalent using the prize-pool conversion formula">{formatUsdEquivalent(plan.price)}</small>
+                </strong>
                 <button onClick={() => void placeOrder(plan.code)} disabled={loading}>{loading && selectedPlan === plan.code ? 'Creating order…' : 'Choose plan'} <ArrowRight size={14} /></button>
               </article>)}
             </div>
+            <p className="portal-pricing-note">USD figures use the prize-pool conversion formula. Bank transfers must match the VND amount.</p>
             {payment && <section className="portal-payment-card">
               <div className="portal-payment-heading"><span className="portal-payment-icon"><CreditCard size={18} /></span><div><span className="portal-kicker">BANK TRANSFER</span><h2>Payment details</h2></div></div>
               <p>Send the exact amount and keep the transfer reference unchanged so the admin can match your payment.</p>

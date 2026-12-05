@@ -158,6 +158,7 @@ html[data-theme='dark'] :is(
   .portal-sidebar-label, .portal-tool-help, .portal-launch-license span,
   .portal-license-meta, .portal-share-row-key small, .portal-share-existing > span,
   .portal-payment-card > p, .portal-payment-footnote, .portal-order-list article small,
+  .portal-plan-price > small, .portal-pricing-note,
   .admin-orders-title p, .admin-order-main small, .admin-order-main code,
   .tournament-heading p, .tournament-prize-card > span, .tournament-prize-card > small, .tournament-note,
   .tournament-empty, .tournament-admin-stats > article > span,

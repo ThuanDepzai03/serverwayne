@@ -197,6 +197,9 @@
 .portal-plan-duration { color: #88888e; font-size: 8px; }
 .portal-plan-card h2 { margin: 6px 0 0; font-size: 15px; font-weight: 650; }
 .portal-plan-card > strong { margin-top: 11px; font-size: 20px; font-weight: 650; letter-spacing: -.05em; }
+.portal-plan-card > strong.portal-plan-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; }
+.portal-plan-price > small { color: #77777e; font-size: 12px; font-weight: 550; letter-spacing: 0; }
+.portal-pricing-note { margin: 10px 0 0; color: #85858b; font-size: 8px; line-height: 1.5; }
 .portal-plan-card > button { display: inline-flex; width: 100%; min-height: 32px; align-items: center; justify-content: center; gap: 6px; margin-top: auto; color: #0066cc; background: #f0f7fe; border: 0; border-radius: 999px; cursor: pointer; font: inherit; font-size: 9px; font-weight: 650; }
 .portal-plan-card > button:disabled { cursor: wait; opacity: .6; }
 .portal-payment-card { margin-top: 20px; padding: 20px; background: #fff; border: 1px solid #e8e8ec; border-radius: 14px; }
