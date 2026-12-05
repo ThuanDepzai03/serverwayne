@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../server/api/share/create.js', () => ({ default: mocks.shareCreate }));
 vi.mock('../server/api/share/[code].js', () => ({ default: mocks.shareLink }));
 
-import handler from '../api/[...path].js';
+import handler from '../api/router.js';
 
 function responseHarness() {
   const result: { status?: number; body?: Record<string, unknown> } = {};

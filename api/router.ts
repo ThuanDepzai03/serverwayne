@@ -39,7 +39,7 @@ const staticRoutes: Record<string, RouteHandler> = {
 
 function getPathSegments(req: ApiRequest): string[] {
   const path = req.query?.path;
-  if (Array.isArray(path)) return path;
+  if (Array.isArray(path)) return path.flatMap((segment) => segment.split('/')).filter(Boolean);
   if (typeof path === 'string') return path.split('/').filter(Boolean);
 
   const urlPath = req.url ? new URL(req.url, 'http://localhost').pathname : '';
