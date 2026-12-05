@@ -182,6 +182,23 @@ describe('license API handlers', () => {
     expect(result.body).toEqual({ key: 'random-key', plan: 'trial' });
   });
 
+  it('defaults a trial key to 72 hours when no duration is provided', async () => {
+    const single = vi.fn().mockResolvedValue({ data: { key: 'default-trial-key' }, error: null });
+    const select = vi.fn().mockReturnValue({ single });
+    const insert = vi.fn().mockReturnValue({ select });
+    const client = { rpc: vi.fn(), from: vi.fn().mockReturnValue({ insert }) } as unknown as LicenseClient;
+    const handlers = createLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });
+    const { response, result } = responseHarness();
+
+    await handlers.createKey(request('POST', { plan: 'trial' }, {
+      authorization: 'Bearer private-admin-secret',
+    }), response);
+
+    expect(insert).toHaveBeenCalledWith({ key: expect.any(String), plan: 'trial', duration_hours: 72 });
+    expect(result.status).toBe(201);
+    expect(result.body).toEqual({ key: 'default-trial-key', plan: 'trial' });
+  });
+
   it('exchanges the admin secret for an HttpOnly session cookie used by key creation', async () => {
     const single = vi.fn().mockResolvedValue({ data: { key: 'session-key' }, error: null });
     const select = vi.fn().mockReturnValue({ single });

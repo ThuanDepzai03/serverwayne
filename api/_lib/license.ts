@@ -245,7 +245,8 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
     }
     if (!isRecord(req.body)) return send(res, 400, { error: 'invalid_request' });
 
-    const { plan, duration_hours: durationHours } = req.body;
+    const { plan } = req.body;
+    const durationHours = req.body.duration_hours ?? (plan === 'trial' ? 72 : undefined);
     if (
       (plan !== 'trial' && plan !== 'lifetime') ||
       (plan === 'trial' && (!Number.isSafeInteger(durationHours) || Number(durationHours) <= 0)) ||
