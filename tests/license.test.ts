@@ -89,11 +89,16 @@ describe('license API handlers', () => {
     });
     const { response, result } = responseHarness();
 
-    await handlers.activate(request('POST', { key: 'trial-key', hwid: 'device-a' }), response);
+    await handlers.activate(request('POST', {
+      key: 'trial-key',
+      hwid: 'device-a',
+      client_protocol: 2,
+    }), response);
 
     expect(client.rpc).toHaveBeenCalledWith('activate_license', {
       p_key: 'trial-key',
       p_hwid_hash: createHmac('sha256', 'private-hash-secret').update('device-a').digest('hex'),
+      p_client_protocol: 2,
     });
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({
@@ -135,14 +140,38 @@ describe('license API handlers', () => {
     });
     const { response, result } = responseHarness();
 
-    await handlers.validate(request('POST', { key: 'trial-key', hwid: 'device-a' }), response);
+    await handlers.validate(request('POST', {
+      key: 'trial-key',
+      hwid: 'device-a',
+      client_protocol: 2,
+    }), response);
 
     expect(client.rpc).toHaveBeenCalledOnce();
     expect(client.rpc).toHaveBeenCalledWith('validate_license', {
       p_key: 'trial-key',
       p_hwid_hash: createHmac('sha256', 'private-hash-secret').update('device-a').digest('hex'),
+      p_client_protocol: 2,
     });
     expect(result.body).toMatchObject({ valid: true, key: 'trial-key', hwid: 'device-a' });
+  });
+
+  it('uses the legacy protocol for older client requests and maps cutover refusals to 426', async () => {
+    const client = clientWithRpc({ valid: false, error: 'client_update_required' });
+    const handlers = createLicenseHandlers({
+      client,
+      env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey, HWID_HASH_SECRET: 'private-hash-secret' },
+    });
+    const { response, result } = responseHarness();
+
+    await handlers.validate(request('POST', { key: 'trial-key', hwid: 'device-a' }), response);
+
+    expect(client.rpc).toHaveBeenCalledWith('validate_license', {
+      p_key: 'trial-key',
+      p_hwid_hash: createHmac('sha256', 'private-hash-secret').update('device-a').digest('hex'),
+      p_client_protocol: 1,
+    });
+    expect(result.status).toBe(426);
+    expect(result.body).toEqual({ valid: false, error: 'client_update_required' });
   });
 
   it('logs validation RPC failures with request ID without logging license credentials', async () => {
@@ -314,6 +343,22 @@ describe('license API handlers', () => {
     });
     expect(result.status).toBe(201);
     expect(result.body?.license).toMatchObject({ plan: 'day', duration_hours: 72 });
+  });
+
+  it('creates year licenses through the audited admin RPC', async () => {
+    const client = clientWithRpc({ ...activeTrial, plan: 'year', duration_hours: 8760 });
+    const handlers = createAdminLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });
+    const { response, result } = responseHarness();
+
+    await handlers.create(request('POST', { plan: 'year', duration_hours: 8760 }, {
+      authorization: 'Bearer private-admin-secret',
+    }), response);
+
+    expect(client.rpc).toHaveBeenCalledWith('admin_create_license', {
+      p_key: expect.any(String), p_plan: 'year', p_duration_hours: 8760,
+    });
+    expect(result.status).toBe(201);
+    expect(result.body?.license).toMatchObject({ plan: 'year', duration_hours: 8760 });
   });
 
   it('updates plan, expiry, device limit, and revoke state through the admin RPC', async () => {

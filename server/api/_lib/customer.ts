@@ -1,5 +1,5 @@
 import { createHash, createPrivateKey, randomBytes, sign } from 'node:crypto';
-import type { ApiRequest, ApiResponse } from './license.js';
+import { readClientProtocol, type ApiRequest, type ApiResponse } from './license.js';
 import { hashHwid, isValidHwid, maskLicenseKey, normalizeHwid } from './hwid.js';
 
 type CustomerUser = { id: string; email?: string | null; email_confirmed_at?: string | null };
@@ -38,6 +38,10 @@ function send(res: ApiResponse, status: number, body: Record<string, unknown>) {
 
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isClientUpdateRequired(value: unknown): boolean {
+  return record(value) && value.error === 'client_update_required';
 }
 
 function validLicenseId(value: unknown): value is string {
@@ -383,6 +387,7 @@ export function createCustomerHandlers({
         p_user_id: user.id,
         p_license_id: req.body.license_id,
         p_hwid_hash: hashHwid(hwid, env.HWID_HASH_SECRET),
+        p_client_protocol: readClientProtocol(req),
       });
       if (error) {
         logCustomerApiFailure(
@@ -392,6 +397,9 @@ export function createCustomerHandlers({
           error,
         );
         return send(res, 500, { valid: false, error: 'internal_error' });
+      }
+      if (isClientUpdateRequired(data)) {
+        return send(res, 426, { valid: false, error: 'client_update_required' });
       }
       if (!record(data) || data.valid !== true || !record(data.license)) {
         return send(res, 200, { valid: false });
@@ -476,6 +484,7 @@ export function createCustomerHandlers({
     const { data, error } = await client.rpc('exchange_desktop_activation_code', {
       p_code_hash: codeHash,
       p_hwid_hash: hashHwid(hwid, env.HWID_HASH_SECRET),
+      p_client_protocol: readClientProtocol(req),
     });
     if (error) {
       logCustomerApiFailure(req, '/api/user/licenses/desktop-exchange', 'exchange_desktop_activation_code RPC', error);
@@ -483,6 +492,9 @@ export function createCustomerHandlers({
     }
     if (!record(data) || data.valid !== true || !record(data.license)) {
       const reason = record(data) && typeof data.reason === 'string' ? data.reason : '';
+      if (reason === 'client_update_required') {
+        return send(res, 426, { valid: false, error: 'client_update_required' });
+      }
       if (reason === 'device_limit') return send(res, 409, { valid: false, error: 'device_limit' });
       if (reason === 'license_inactive') return send(res, 409, { valid: false, error: 'license_inactive' });
       return send(res, 410, { valid: false, error: 'activation_code_unavailable' });
@@ -525,10 +537,14 @@ export function createCustomerHandlers({
     const { data, error } = await client.rpc('validate_desktop_license', {
       p_license_id: req.body.license_id,
       p_hwid_hash: hashHwid(hwid, env.HWID_HASH_SECRET),
+      p_client_protocol: readClientProtocol(req),
     });
     if (error) {
       logCustomerApiFailure(req, '/api/user/licenses/desktop-validate', 'validate_desktop_license RPC', error);
       return send(res, 500, { valid: false, error: 'internal_error' });
+    }
+    if (isClientUpdateRequired(data)) {
+      return send(res, 426, { valid: false, error: 'client_update_required' });
     }
     if (!record(data) || data.valid !== true || !record(data.license)) {
       return send(res, 200, { valid: false });

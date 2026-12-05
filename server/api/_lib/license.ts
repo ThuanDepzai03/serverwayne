@@ -20,7 +20,7 @@ export type ApiResponse = {
   setHeader: (name: string, value: string) => unknown;
 };
 
-type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'lifetime';
+type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'year' | 'lifetime';
 type ManagedPlan = Plan;
 
 type LicenseRow = {
@@ -99,6 +99,14 @@ function readCredentials(req: ApiRequest): { key: string; hwid: string } | null 
     typeof hwid !== 'string' || !isValidHwid(hwid)
   ) return null;
   return { key, hwid: normalizeHwid(hwid) };
+}
+
+export function readClientProtocol(req: ApiRequest): number {
+  return isRecord(req.body) && req.body.client_protocol === 2 ? 2 : 1;
+}
+
+function isClientUpdateRequired(value: unknown): boolean {
+  return isRecord(value) && value.error === 'client_update_required';
 }
 
 function signLicense(row: LicenseRow, privateKeyPem: string) {
@@ -257,10 +265,14 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
     const { data, error } = await client.rpc('activate_license', {
       p_key: credentials.key,
       p_hwid_hash: hashHwid(credentials.hwid, env.HWID_HASH_SECRET),
+      p_client_protocol: readClientProtocol(req),
     });
     if (error) {
       logApiFailure(req, '/api/activate', 'activate_license RPC', error);
       return send(res, 500, { valid: false, error: 'internal_error' });
+    }
+    if (isClientUpdateRequired(data)) {
+      return send(res, 426, { valid: false, error: 'client_update_required' });
     }
     const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY, credentials.hwid);
     if (!signed) return send(res, 200, { valid: false });
@@ -283,10 +295,14 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
     const { data, error } = await client.rpc('validate_license', {
       p_key: credentials.key,
       p_hwid_hash: hashHwid(credentials.hwid, env.HWID_HASH_SECRET),
+      p_client_protocol: readClientProtocol(req),
     });
     if (error) {
       logApiFailure(req, '/api/validate', 'validate_license RPC', error);
       return send(res, 500, { valid: false, error: 'internal_error' });
+    }
+    if (isClientUpdateRequired(data)) {
+      return send(res, 426, { valid: false, error: 'client_update_required' });
     }
     const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY, credentials.hwid);
     if (!signed) return send(res, 200, { valid: false });
@@ -300,19 +316,26 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
     }
     if (!isRecord(req.body)) return send(res, 400, { error: 'invalid_request' });
 
-    const { plan } = req.body;
+    const plan = req.body.plan;
     const durationHours = req.body.duration_hours ?? (plan === 'trial' ? 72 : undefined);
+    const supportedPlans = ['trial', 'hour', 'day', 'week', 'month', 'year', 'lifetime'];
+    const isLifetime = plan === 'lifetime';
+    const validDuration = typeof durationHours === 'number' &&
+      Number.isSafeInteger(durationHours) &&
+      durationHours > 0 &&
+      durationHours <= 876000;
     if (
-      (plan !== 'trial' && plan !== 'lifetime') ||
-      (plan === 'trial' && (!Number.isSafeInteger(durationHours) || Number(durationHours) <= 0)) ||
-      (plan === 'lifetime' && durationHours !== undefined && durationHours !== 0)
+      typeof plan !== 'string' ||
+      !supportedPlans.includes(plan) ||
+      (!isLifetime && !validDuration) ||
+      (isLifetime && durationHours !== undefined && durationHours !== 0)
     ) return send(res, 400, { error: 'invalid_request' });
 
     const key = randomBytes(24).toString('base64url');
     const { data, error } = await client.from('licenses').insert({
       key,
       plan,
-      duration_hours: plan === 'trial' ? durationHours : 0,
+      duration_hours: isLifetime ? 0 : durationHours,
     }).select('key').single();
     if (error || !data) return send(res, 500, { error: 'internal_error' });
     return send(res, 201, { key: data.key, plan });
@@ -369,7 +392,7 @@ export function createAdminSessionHandlers({ env, rateLimiter }: SessionHandlerO
 
 function isManagedPlan(value: unknown): value is ManagedPlan {
   return value === 'trial' || value === 'hour' || value === 'day' || value === 'week' ||
-    value === 'month' || value === 'lifetime';
+    value === 'month' || value === 'year' || value === 'lifetime';
 }
 
 function getRouteKey(req: ApiRequest): string | null {

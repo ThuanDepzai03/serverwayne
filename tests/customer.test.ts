@@ -148,12 +148,14 @@ describe('customer portal API handlers', () => {
     await handlers.activateAccountLicense(request('POST', {
       license_id: licenseId,
       hwid: '  device-hwid  ',
+      client_protocol: 2,
     }, 'Bearer access-token'), response);
 
     expect(fake.rpc).toHaveBeenCalledWith('activate_account_license', {
       p_user_id: verifiedUser.id,
       p_license_id: licenseId,
       p_hwid_hash: createHmac('sha256', secret).update('device-hwid').digest('hex'),
+      p_client_protocol: 2,
     });
     expect(result.body).toMatchObject({
       valid: true,
@@ -232,12 +234,14 @@ describe('customer portal API handlers', () => {
     await handlers.exchangeDesktopActivationCode(request('POST', {
       code,
       hwid: '  device-hwid  ',
+      client_protocol: 2,
     }), response);
 
     expect(fake.getUser).not.toHaveBeenCalled();
     expect(fake.rpc).toHaveBeenCalledWith('exchange_desktop_activation_code', {
       p_code_hash: createHash('sha256').update(code).digest('hex'),
       p_hwid_hash: createHmac('sha256', secret).update('device-hwid').digest('hex'),
+      p_client_protocol: 2,
     });
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({
@@ -277,12 +281,14 @@ describe('customer portal API handlers', () => {
     await handlers.validateDesktopLicense(request('POST', {
       license_id: licenseId,
       hwid: '  device-hwid  ',
+      client_protocol: 2,
     }), response);
 
     expect(fake.getUser).not.toHaveBeenCalled();
     expect(fake.rpc).toHaveBeenCalledWith('validate_desktop_license', {
       p_license_id: licenseId,
       p_hwid_hash: createHmac('sha256', secret).update('device-hwid').digest('hex'),
+      p_client_protocol: 2,
     });
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({

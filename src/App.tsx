@@ -44,7 +44,7 @@ import AdminOrdersPage from './AdminOrdersPage';
 import AdminTournamentPage from './AdminTournamentPage';
 import TournamentPage from './TournamentPage';
 
-type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'lifetime';
+type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'year' | 'lifetime';
 type Status = 'active' | 'expired' | 'revoked' | 'unactivated';
 type License = {
   key: string;
@@ -89,6 +89,7 @@ const planOptions = [
   { value: 'day', label: 'Day' },
   { value: 'week', label: 'Week' },
   { value: 'month', label: 'Month' },
+  { value: 'year', label: 'Year' },
   { value: 'lifetime', label: 'Lifetime' },
 ];
 const planDefaults: Record<Plan, number> = {
@@ -97,6 +98,7 @@ const planDefaults: Record<Plan, number> = {
   day: 24,
   week: 168,
   month: 720,
+  year: 8760,
   lifetime: 0,
 };
 
