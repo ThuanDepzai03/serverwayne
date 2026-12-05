@@ -28,6 +28,7 @@ import {
   History,
   KeyRound,
   LogOut,
+  Monitor,
   Pencil,
   Plus,
   RefreshCcw,
@@ -141,6 +142,24 @@ function planLabel(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
+function durationLabel(hours: number) {
+  if (hours === 0) return 'Lifetime';
+  if (hours % 168 === 0) {
+    const weeks = hours / 168;
+    return `${weeks} ${weeks === 1 ? 'week' : 'weeks'}`;
+  }
+  if (hours % 24 === 0) {
+    const days = hours / 24;
+    return `${days} ${days === 1 ? 'day' : 'days'}`;
+  }
+  return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+}
+
+function licenseActivityTime(license: License) {
+  const timestamp = Date.parse(license.last_seen_at ?? license.activated_at ?? license.created_at);
+  return Number.isFinite(timestamp) ? timestamp : 0;
+}
+
 function routeForKey(key: string) {
   return `/api/admin/licenses/${encodeURIComponent(key)}`;
 }
@@ -155,6 +174,8 @@ export default function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
+  const [deviceSearch, setDeviceSearch] = useState('');
+  const [activeSection, setActiveSection] = useState<'licenses' | 'devices'>('licenses');
   const [statusFilter, setStatusFilter] = useState<string | null>('all');
   const [planFilter, setPlanFilter] = useState<string | null>('all');
   const [now, setNow] = useState(performance.now());
@@ -385,6 +406,27 @@ export default function App() {
     unactivated: licenses.filter((license) => license.status === 'unactivated').length,
     revoked: licenses.filter((license) => license.status === 'revoked').length,
   };
+  const activeByHwid = new Map<string, License>();
+  for (const license of licenses) {
+    if (license.status !== 'active' || !license.hwid) continue;
+    const current = activeByHwid.get(license.hwid);
+    if (!current || licenseActivityTime(license) > licenseActivityTime(current)) {
+      activeByHwid.set(license.hwid, license);
+    }
+  }
+  const activeDurationCounts = new Map<string, { plan: Plan; durationHours: number; count: number }>();
+  for (const license of activeByHwid.values()) {
+    const key = `${license.plan}:${license.duration_hours}`;
+    const group = activeDurationCounts.get(key);
+    if (group) group.count += 1;
+    else activeDurationCounts.set(key, {
+      plan: license.plan,
+      durationHours: license.duration_hours,
+      count: 1,
+    });
+  }
+  const activeDurationGroups = [...activeDurationCounts.values()]
+    .sort((left, right) => left.durationHours - right.durationHours);
 
   const rows = visibleLicenses.map((license) => (
     <Table.Tr key={license.key}>
@@ -408,6 +450,19 @@ export default function App() {
       </Table.Td>
     </Table.Tr>
   ));
+  const deviceRows = [...activeByHwid.entries()]
+    .filter(([hwid]) => hwid.toLowerCase().includes(deviceSearch.trim().toLowerCase()))
+    .map(([hwid, license]) => (
+      <Table.Tr key={hwid}>
+        <Table.Td><span className="table-hwid" title={hwid}>{hwid}</span></Table.Td>
+        <Table.Td><span className={`plan-tag plan-${license.plan}`}>{planLabel(license.plan)}</span></Table.Td>
+        <Table.Td>{durationLabel(license.duration_hours)}</Table.Td>
+        <Table.Td><Badge color="teal" variant="light" size="sm">Active</Badge></Table.Td>
+        <Table.Td className="date-cell">{formatDate(license.expires_at)}</Table.Td>
+        <Table.Td><span className="remaining-cell">{formatRemaining(license, Math.floor(now / 1000 - remainingSnapshotAt))}</span></Table.Td>
+        <Table.Td className="date-cell">{formatDate(license.last_seen_at)}</Table.Td>
+      </Table.Tr>
+    ));
 
   return (
     <div className="console-shell">
@@ -416,8 +471,15 @@ export default function App() {
           <span className="brand-mark"><KeyRound size={19} strokeWidth={2.2} /></span>
           <span className="brand-name">license<span>studio</span></span>
         </a>
-        <div className="side-section-label">WORKSPACE</div>
-        <div className="side-link is-active"><KeyRound size={17} /><span>License keys</span><span className="active-indicator" /></div>
+        <nav className="sidebar-nav" aria-label="Workspace">
+          <div className="side-section-label">WORKSPACE</div>
+          <button type="button" className={`side-link${activeSection === 'licenses' ? ' is-active' : ''}`} onClick={() => setActiveSection('licenses')} aria-current={activeSection === 'licenses' ? 'page' : undefined}>
+            <KeyRound size={17} /><span>License keys</span>{activeSection === 'licenses' && <span className="active-indicator" />}
+          </button>
+          <button type="button" className={`side-link${activeSection === 'devices' ? ' is-active' : ''}`} onClick={() => setActiveSection('devices')} aria-current={activeSection === 'devices' ? 'page' : undefined}>
+            <Monitor size={17} /><span>Devices</span>{activeSection === 'devices' && <span className="active-indicator" />}
+          </button>
+        </nav>
         <div className="sidebar-bottom">
           <div className="side-rule" />
           <div className="secure-note"><ShieldCheck size={17} /><span>Private by design</span></div>
@@ -427,7 +489,7 @@ export default function App() {
 
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>License keys</strong></div>
+          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeSection === 'devices' ? 'Devices' : 'License keys'}</strong></div>
           <div className="topbar-right">
             <div className="connection-state"><span className="status-dot" /> Secure console</div>
             {authenticated && <Button variant="subtle" color="gray" size="compact-sm" leftSection={<LogOut size={15} />} onClick={signOut} disabled={busy} className="signout-button">Sign out</Button>}
@@ -461,24 +523,25 @@ export default function App() {
           <section className="management-view">
             <div className="page-heading">
               <div>
-                <div className="eyebrow"><span className="eyebrow-line" /> LICENSE OPERATIONS</div>
-                <Title order={1}>License management</Title>
-                <Text className="page-subtitle">Track activation, access, and expiry for every key.</Text>
+                <div className="eyebrow"><span className="eyebrow-line" /> {activeSection === 'devices' ? 'DEVICE OPERATIONS' : 'LICENSE OPERATIONS'}</div>
+                <Title order={1}>{activeSection === 'devices' ? 'Devices' : 'License management'}</Title>
+                <Text className="page-subtitle">{activeSection === 'devices' ? 'See active HWIDs and the license duration each device is using.' : 'Track activation, access, and expiry for every key.'}</Text>
               </div>
-              <Button leftSection={<Plus size={16} />} onClick={() => { setNewPlan('trial'); setNewDuration(72); setCreateOpen(true); }}>Create license</Button>
+              {activeSection === 'licenses' && <Button leftSection={<Plus size={16} />} onClick={() => { setNewPlan('trial'); setNewDuration(72); setCreateOpen(true); }}>Create license</Button>}
             </div>
 
             {error && <Alert color="red" icon={<X size={16} />} withCloseButton onClose={() => setError('')} className="management-alert">{error}</Alert>}
             {notice && <Alert color="teal" icon={<Check size={16} />} withCloseButton onClose={() => setNotice('')} className="management-alert">{notice}</Alert>}
 
-            <div className="stats-strip">
-              <div><small>ALL LICENSES</small><strong>{stats.total}</strong></div>
-              <div><small>ACTIVE</small><strong className="stat-active">{stats.active}</strong></div>
-              <div><small>UNACTIVATED</small><strong>{stats.unactivated}</strong></div>
-              <div><small>REVOKED</small><strong className="stat-revoked">{stats.revoked}</strong></div>
-            </div>
+            {activeSection === 'licenses' ? <>
+              <div className="stats-strip">
+                <div><small>ALL LICENSES</small><strong>{stats.total}</strong></div>
+                <div><small>ACTIVE</small><strong className="stat-active">{stats.active}</strong></div>
+                <div><small>UNACTIVATED</small><strong>{stats.unactivated}</strong></div>
+                <div><small>REVOKED</small><strong className="stat-revoked">{stats.revoked}</strong></div>
+              </div>
 
-            <Card className="table-panel" padding={0} radius="md" withBorder>
+              <Card className="table-panel" padding={0} radius="md" withBorder>
               <div className="table-toolbar">
                 <div><Text className="form-kicker">KEY INVENTORY</Text><Title order={2}>Licenses <span className="result-count">{visibleLicenses.length}</span></Title></div>
                 <div className="filters">
@@ -506,7 +569,49 @@ export default function App() {
                 </Table>
               </div>
               <div className="table-footer"><span><span className="table-live-dot" /> Live remaining time</span><Button variant="subtle" size="compact-sm" leftSection={<RefreshCcw size={14} />} onClick={() => void loadLicenses()} loading={loadingLicenses}>Refresh</Button></div>
-            </Card>
+              </Card>
+            </> : <>
+              <section className="active-device-summary" aria-label="Active devices by license duration">
+                <div className="active-device-total">
+                  <div className="active-device-kicker"><Monitor size={15} /> ACTIVE HWIDS</div>
+                  <strong>{activeByHwid.size}</strong>
+                  <span>Unique devices with a non-expired license</span>
+                </div>
+                <div className="active-device-breakdown">
+                  {activeDurationGroups.length ? activeDurationGroups.map((group) => (
+                    <div className="active-duration-item" key={`${group.plan}:${group.durationHours}`}>
+                      <span>{planLabel(group.plan)} · {durationLabel(group.durationHours)}</span>
+                      <strong>{group.count}</strong>
+                    </div>
+                  )) : <span className="active-device-empty">No active devices</span>}
+                </div>
+              </section>
+
+              <Card className="table-panel" padding={0} radius="md" withBorder>
+                <div className="table-toolbar">
+                  <div><Text className="form-kicker">DEVICE INVENTORY</Text><Title order={2}>Active devices <span className="result-count">{deviceRows.length}</span></Title></div>
+                  <TextInput leftSection={<Search size={15} />} placeholder="Search HWID" value={deviceSearch} onChange={(event) => setDeviceSearch(event.currentTarget.value)} aria-label="Search active devices by HWID" />
+                </div>
+                <div className="table-scroll">
+                  <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="md" className="device-table">
+                    <Table.Thead><Table.Tr>
+                      <Table.Th>HWID</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>DURATION</Table.Th>
+                      <Table.Th>STATUS</Table.Th><Table.Th>EXPIRES AT</Table.Th><Table.Th>REMAINING</Table.Th><Table.Th>LAST SEEN</Table.Th>
+                    </Table.Tr></Table.Thead>
+                    <Table.Tbody>
+                      {deviceRows.length ? deviceRows : <Table.Tr><Table.Td colSpan={7}>
+                        <div className="empty-state">
+                          {loadingLicenses ? <FileClock size={23} /> : <Monitor size={23} />}
+                          <strong>{loadingLicenses ? 'Loading devices' : activeByHwid.size ? 'No matching devices' : 'No active devices'}</strong>
+                          <span>{activeByHwid.size ? 'Try another HWID search.' : 'Devices appear here after a valid license is activated.'}</span>
+                        </div>
+                      </Table.Td></Table.Tr>}
+                    </Table.Tbody>
+                  </Table>
+                </div>
+                <div className="table-footer"><span><span className="table-live-dot" /> One row per active HWID</span><Button variant="subtle" size="compact-sm" leftSection={<RefreshCcw size={14} />} onClick={() => void loadLicenses()} loading={loadingLicenses}>Refresh</Button></div>
+              </Card>
+            </>}
 
             {createdKey && <div className="created-banner"><span className="success-mark"><Check size={16} /></span><div><strong>New key created</strong><small>Copy it now; the full key is shown only in this session.</small></div><code>{createdKey}</code><Button variant="light" color="teal" size="compact-sm" leftSection={copied ? <Check size={14} /> : <Copy size={14} />} onClick={() => void copyCreatedKey()}>{copied ? 'Copied' : 'Copy key'}</Button><ActionIcon variant="subtle" color="gray" aria-label="Dismiss created key" onClick={() => setCreatedKey('')}><X size={15} /></ActionIcon></div>}
           </section>
