@@ -424,6 +424,46 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
     return send(res, 200, { history: data ?? [] });
   };
 
+  const listOrders = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    if (!authorize(req, res)) return;
+    const { data, error } = await client.rpc('admin_list_purchase_orders', {});
+    if (error) return send(res, 500, { error: 'internal_error' });
+    return send(res, 200, { orders: data ?? [] });
+  };
+
+  const reviewOrder = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    if (!authorize(req, res)) return;
+    const id = req.query?.id;
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) ||
+        !isRecord(req.body) ||
+        (req.body.action !== 'approve' && req.body.action !== 'reject')) {
+      return send(res, 400, { error: 'invalid_request' });
+    }
+
+    const key = req.body.action === 'approve' ? randomBytes(24).toString('base64url') : null;
+    const { data, error } = await client.rpc('admin_review_purchase_order', {
+      p_order_id: id,
+      p_approved: req.body.action === 'approve',
+      p_key: key,
+    });
+    if (error) {
+      const message = isRecord(error) && typeof error.message === 'string' ? error.message : '';
+      return send(res, message.includes('not pending') ? 409 : 500, {
+        error: message.includes('not pending') ? 'order_not_pending' : 'internal_error',
+      });
+    }
+    if (!data) return send(res, 404, { error: 'not_found' });
+    return send(res, 200, { result: data });
+  };
+
   const action = (rpcName: string, argsFor: (key: string, body: Record<string, unknown>) => Record<string, unknown>) =>
     async (req: ApiRequest, res: ApiResponse) => {
       if (req.method !== 'POST') {
@@ -451,6 +491,8 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
     create,
     update,
     audit,
+    listOrders,
+    reviewOrder,
     revoke: action('admin_revoke_license', (key) => ({ p_key: key })),
     extend: action('admin_extend_license', (key, body) => ({
       p_key: key,

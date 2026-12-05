@@ -5,13 +5,14 @@ TypeScript API routes for Vercel with Supabase PostgreSQL storage. All database 
 ## Setup
 
 1. Install dependencies with `npm install`.
-2. Copy `.env.example` to `.env.local` and set the server-side values. Set `LICENSE_SIGNING_PRIVATE_KEY` to an Ed25519 PKCS#8 private key and generate `ADMIN_SECRET` with a cryptographically secure random generator; do not commit actual values.
-3. Apply the migrations in order: `20261205000000_create_licenses.sql`, `20261205010000_license_management.sql`, then `20261205020000_rebuild_license_rpcs.sql`.
-4. Configure the same variables in Vercel Project Settings before deploying. This project has not been deployed.
+2. Copy `.env.example` to `.env.local` and configure the values. Set `LICENSE_SIGNING_PRIVATE_KEY`, `ADMIN_SECRET`, and `HWID_HASH_SECRET` to cryptographically secure values; do not commit actual secrets. Set the public `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for browser auth. Configure bank name, account name, and account number before enabling orders.
+3. Enable email confirmation in Supabase Auth and add the site's `/dashboard` and `/reset-password` URLs to the allowed redirect URLs.
+4. Apply the migrations in order: `20261205000000_create_licenses.sql`, `20261205010000_license_management.sql`, `20261205020000_rebuild_license_rpcs.sql`, then `20261205030000_customer_portal.sql`.
+5. Configure the same variables in Vercel Project Settings before deploying. This project has not been deployed.
 
-Run the public welcome page at `/` and the admin console at `/admin` locally with `npm run dev`. Both pages share the same origin; the admin API remains protected by its server-checked session. Use Vercel's local function runtime with the environment configured to exercise the API end to end. Build the static UI with `npm run build`.
+Run the public welcome page at `/`, user registration/login at `/register` and `/login`, the user dashboard at `/dashboard`, and the admin console at `/admin` locally with `npm run dev`. Admins review bank-transfer orders at `/admin/orders`. All pages share the same origin. Use Vercel's local function runtime with the environment configured to exercise API routes end to end. Build the static UI with `npm run build`.
 
-`SUPABASE_SERVICE_ROLE_KEY` must only be configured in server environments. RLS is enabled, and there are no client-facing policies. The migrations grant RPC execution and table access only to `service_role`; admin database operations run through server-side handlers.
+`SUPABASE_SERVICE_ROLE_KEY`, `ADMIN_SECRET`, `LICENSE_SIGNING_PRIVATE_KEY`, and `HWID_HASH_SECRET` must only be configured in server environments. The Supabase anon key is public and is used only for Supabase Auth. RLS is enabled with no client-facing table policies; the service role is used only by server handlers after validating the signed-in, email-verified user.
 
 ## Endpoints
 
@@ -24,6 +25,22 @@ Run the public welcome page at `/` and the admin console at `/admin` locally wit
 First activation binds the key to one HWID. Timed plan expiry is set once, using PostgreSQL time, and is not extended by subsequent activation or validation. Lifetime licenses have `expires_at: null` and `lifetime: true`. Successful responses include `key`, `hwid`, `plan`, `expires_at`, `signed_payload`, and an Ed25519 `signature`. The exact signed bytes are UTF-8 of compact `JSON.stringify([key, hwid, plan, expires_at])`, with no trailing newline. The signature is standard Base64 of the 64-byte Ed25519 signature. Keep the PKCS#8 private key server-side; clients verify with the corresponding public key.
 
 `POST /api/validate` accepts the same body. It checks revocation, HWID, and expiry; successful validation updates `last_seen_at` but never changes expiry.
+
+`POST /api/trial` accepts `{ "hwid": "device-identifier", "key": "" }`. A new HWID receives a random key and a three-day trial; a known HWID gets its existing license instead. HWIDs are HMACed for the one-trial registry. The API does not log raw HWIDs.
+
+User accounts use Supabase Auth email/password signup, email confirmation, sign-in, and password recovery. Customer API routes require a valid access token for an email-confirmed account:
+
+- `GET /api/user/dashboard` returns only that account's licenses and purchase orders.
+- `POST /api/user/licenses/link` accepts `{ "key": "license-key" }` to attach an unowned key (such as one returned to the desktop client) to the account.
+- `POST /api/user/orders` accepts `{ "plan_code": "day|month|three_months|lifetime" }`. Prices are assigned server-side (5,000 / 60,000 / 120,000 / 250,000 VND). Orders remain pending until an admin confirms the transfer.
+- `POST /api/share/create` accepts `{ "license_key": "..." }`. It returns a share URL that expires in 24 hours and allows at most 10 claims.
+- `GET /api/share/:code` returns public, non-owner link status.
+- `POST /api/share/reward` accepts `{ "code": "...", "license_key": "..." }`. It only extends an owned, active trial; the claim is transactional, unique by link/account/license/HWID hash, and total bonus is capped at 30 days.
+
+Configure `PAYMENT_BANK_NAME`, `PAYMENT_ACCOUNT_NAME`, and `PAYMENT_ACCOUNT_NUMBER` to enable bank-transfer order creation. Without these values, the API returns `payment_not_configured` and creates no order. The admin order console uses the existing admin session:
+
+- `GET /api/admin/orders` lists orders.
+- `POST /api/admin/orders/:id` with `{ "action": "approve" }` creates and attaches the license; `{ "action": "reject" }` rejects the pending order.
 
 `POST /api/admin/create-key` accepts `{ "plan": "trial", "duration_hours": 24 }` or `{ "plan": "lifetime" }`. Authenticate with `Authorization: Bearer <ADMIN_SECRET>`. Trial duration must be a positive integer; lifetime duration is stored as zero.
 
@@ -49,6 +66,8 @@ Unknown, revoked, expired, and wrong-HWID licenses return `{ "valid": false }`. 
 ## Rate limiting
 
 Activation uses an Upstash sliding-window limit of 10 requests per minute per forwarded IP when both `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` are configured. Configure both for production; without them the endpoint remains functional but this distributed rate limit is disabled. Upstash values are server-only secrets.
+
+Trial requests use a distributed limit of five requests per minute per IP and HWID hash. Customer order/share actions use eight requests per minute per IP. These distributed limits require the same Upstash configuration.
 
 ## Verification
 

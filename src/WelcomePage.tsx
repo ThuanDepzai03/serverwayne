@@ -14,9 +14,12 @@ export default function WelcomePage() {
           <a href="#welcome">Chào mừng</a>
           <a href="#community">Cộng đồng</a>
         </nav>
-        <a className="welcome-nav-cta" href="#community">
-          Đến với Wayne <ArrowUpRight size={15} />
-        </a>
+        <div className="welcome-nav-actions">
+          <a className="welcome-nav-login" href="/login">Đăng nhập</a>
+          <a className="welcome-nav-cta" href="/register">
+            Tạo tài khoản <ArrowUpRight size={15} />
+          </a>
+        </div>
       </header>
 
       <section className="welcome-hero" id="welcome">
@@ -28,11 +31,11 @@ export default function WelcomePage() {
             cộng đồng server của chúng ta.
           </p>
           <div className="welcome-actions">
-            <a className="welcome-primary-action" href="#community">
-              Khám phá Wayne <ArrowUpRight size={17} />
+            <a className="welcome-primary-action" href="/register">
+              Tạo tài khoản <ArrowUpRight size={17} />
             </a>
-            <a className="welcome-secondary-action" href="#community">
-              Gặp gỡ cộng đồng <ArrowDown size={16} />
+            <a className="welcome-secondary-action" href="/login">
+              Đăng nhập <ArrowDown size={16} />
             </a>
           </div>
           <div className="welcome-note">

@@ -24,6 +24,7 @@ import {
   Check,
   Clock3,
   Copy,
+  CreditCard,
   FileClock,
   History,
   KeyRound,
@@ -37,6 +38,8 @@ import {
   X,
 } from 'lucide-react';
 import WelcomePage from './WelcomePage';
+import UserPortal from './UserPortal';
+import AdminOrdersPage from './AdminOrdersPage';
 
 type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'lifetime';
 type Status = 'active' | 'expired' | 'revoked' | 'unactivated';
@@ -480,6 +483,7 @@ function AdminConsole() {
           <button type="button" className={`side-link${activeSection === 'devices' ? ' is-active' : ''}`} onClick={() => setActiveSection('devices')} aria-current={activeSection === 'devices' ? 'page' : undefined}>
             <Monitor size={17} /><span>Devices</span>{activeSection === 'devices' && <span className="active-indicator" />}
           </button>
+          <a className="side-link" href="/admin/orders"><CreditCard size={17} /><span>Purchase orders</span></a>
         </nav>
         <div className="sidebar-bottom">
           <div className="side-rule" />
@@ -706,7 +710,13 @@ function AdminConsole() {
 
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
-  return path === '/admin' || path.startsWith('/admin/')
-    ? <AdminConsole />
-    : <WelcomePage />;
+  if (path === '/admin/orders') return <AdminOrdersPage />;
+  if (path === '/admin' || path.startsWith('/admin/')) return <AdminConsole />;
+  if (path === '/login') return <UserPortal page="login" />;
+  if (path === '/register') return <UserPortal page="register" />;
+  if (path === '/reset-password') return <UserPortal page="reset-password" />;
+  if (path === '/dashboard') return <UserPortal page="dashboard" />;
+  const shareMatch = path.match(/^\/share\/([^/]+)$/);
+  if (shareMatch) return <UserPortal page="claim" code={shareMatch[1]} />;
+  return <WelcomePage />;
 }
