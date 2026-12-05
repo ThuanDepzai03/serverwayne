@@ -6,6 +6,9 @@ import adminLogin from '../server/api/admin/login.js';
 import adminLogout from '../server/api/admin/logout.js';
 import adminOrders from '../server/api/admin/orders.js';
 import adminOrder from '../server/api/admin/orders/[id].js';
+import adminTournament from '../server/api/admin/tournament.js';
+import adminTournamentFinalize from '../server/api/admin/tournament/finalize.js';
+import adminTournamentPayout from '../server/api/admin/tournament/payout.js';
 import adminSession from '../server/api/admin/session.js';
 import adminLicenses from '../server/api/admin/licenses/index.js';
 import adminLicense from '../server/api/admin/licenses/[key].js';
@@ -21,6 +24,7 @@ import userLicenseValidate from '../server/api/user/licenses/validate.js';
 import userDesktopCode from '../server/api/user/licenses/desktop-code.js';
 import userDesktopExchange from '../server/api/user/licenses/desktop-exchange.js';
 import userDesktopValidate from '../server/api/user/licenses/desktop-validate.js';
+import tournamentPrizes from '../server/api/tournament/prizes.js';
 import licenseSigningPublicKey from '../server/api/license/signing-public-key.js';
 import type { ApiRequest, ApiResponse } from '../server/api/_lib/license.js';
 
@@ -34,6 +38,9 @@ const staticRoutes: Record<string, RouteHandler> = {
   'admin/login': adminLogin,
   'admin/logout': adminLogout,
   'admin/orders': adminOrders,
+  'admin/tournament': adminTournament,
+  'admin/tournament/finalize': adminTournamentFinalize,
+  'admin/tournament/payout': adminTournamentPayout,
   'admin/session': adminSession,
   'admin/licenses': adminLicenses,
   'share/create': shareCreate,
@@ -47,6 +54,7 @@ const staticRoutes: Record<string, RouteHandler> = {
   'user/licenses/desktop-exchange': userDesktopExchange,
   'user/licenses/desktop-validate': userDesktopValidate,
   'license/signing-public-key': licenseSigningPublicKey,
+  'tournament/prizes': tournamentPrizes,
 };
 
 function getPathSegments(req: ApiRequest): string[] {

@@ -168,6 +168,16 @@ function validAdminSession(req: ApiRequest, secret: string | undefined): boolean
   return supplied.length === expected.length && timingSafeEqual(supplied, expected);
 }
 
+export function authorizeAdminRequest(
+  req: ApiRequest,
+  res: ApiResponse,
+  env: NodeJS.ProcessEnv,
+): boolean {
+  if (validAdminSecret(req, env.ADMIN_SECRET) || validAdminSession(req, env.ADMIN_SECRET)) return true;
+  send(res, 401, { error: 'unauthorized' });
+  return false;
+}
+
 function setAdminSessionCookie(res: ApiResponse, env: NodeJS.ProcessEnv, value: string) {
   const secure = env.NODE_ENV === 'production' ? '; Secure' : '';
   res.setHeader(
@@ -373,18 +383,12 @@ type AdminLicenseHandlerOptions = {
 };
 
 export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerOptions) {
-  const authorize = (req: ApiRequest, res: ApiResponse) => {
-    if (validAdminSecret(req, env.ADMIN_SECRET) || validAdminSession(req, env.ADMIN_SECRET)) return true;
-    send(res, 401, { error: 'unauthorized' });
-    return false;
-  };
-
   const list = async (req: ApiRequest, res: ApiResponse) => {
     if (req.method !== 'GET') {
       res.setHeader('Allow', 'GET');
       return send(res, 405, { error: 'method_not_allowed' });
     }
-    if (!authorize(req, res)) return;
+    if (!authorizeAdminRequest(req, res, env)) return;
     const { data, error } = await client.rpc('admin_list_licenses', {});
     if (error) return send(res, 500, { error: 'internal_error' });
     return send(res, 200, { licenses: data ?? [] });
@@ -395,7 +399,7 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
       res.setHeader('Allow', 'POST');
       return send(res, 405, { error: 'method_not_allowed' });
     }
-    if (!authorize(req, res)) return;
+    if (!authorizeAdminRequest(req, res, env)) return;
     if (!isRecord(req.body) || !isManagedPlan(req.body.plan)) {
       return send(res, 400, { error: 'invalid_request' });
     }
@@ -421,7 +425,7 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
       res.setHeader('Allow', 'PATCH');
       return send(res, 405, { error: 'method_not_allowed' });
     }
-    if (!authorize(req, res)) return;
+    if (!authorizeAdminRequest(req, res, env)) return;
     const key = getRouteKey(req);
     if (!key || !isRecord(req.body) || !isManagedPlan(req.body.plan) ||
         typeof req.body.revoked !== 'boolean' ||
@@ -462,7 +466,7 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
       res.setHeader('Allow', 'GET');
       return send(res, 405, { error: 'method_not_allowed' });
     }
-    if (!authorize(req, res)) return;
+    if (!authorizeAdminRequest(req, res, env)) return;
     const key = getRouteKey(req);
     if (!key) return send(res, 400, { error: 'invalid_request' });
     const { data, error } = await client.rpc('admin_list_license_audit', { p_key: key });
@@ -475,7 +479,7 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
       res.setHeader('Allow', 'GET');
       return send(res, 405, { error: 'method_not_allowed' });
     }
-    if (!authorize(req, res)) return;
+    if (!authorizeAdminRequest(req, res, env)) return;
     const { data, error } = await client.rpc('admin_list_purchase_orders', {});
     if (error) return send(res, 500, { error: 'internal_error' });
     return send(res, 200, { orders: data ?? [] });
@@ -486,7 +490,7 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
       res.setHeader('Allow', 'POST');
       return send(res, 405, { error: 'method_not_allowed' });
     }
-    if (!authorize(req, res)) return;
+    if (!authorizeAdminRequest(req, res, env)) return;
     const id = req.query?.id;
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) ||
         !isRecord(req.body) ||
@@ -516,7 +520,7 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
         res.setHeader('Allow', 'POST');
         return send(res, 405, { error: 'method_not_allowed' });
       }
-      if (!authorize(req, res)) return;
+      if (!authorizeAdminRequest(req, res, env)) return;
       const key = getRouteKey(req);
       const body = isRecord(req.body) ? req.body : {};
       if (!key) return send(res, 400, { error: 'invalid_request' });

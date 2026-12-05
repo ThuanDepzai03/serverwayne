@@ -8,6 +8,10 @@ const mocks = vi.hoisted(() => ({
   desktopCode: vi.fn().mockResolvedValue(undefined),
   desktopExchange: vi.fn().mockResolvedValue(undefined),
   desktopValidate: vi.fn().mockResolvedValue(undefined),
+  tournamentPrizes: vi.fn().mockResolvedValue(undefined),
+  adminTournament: vi.fn().mockResolvedValue(undefined),
+  adminTournamentFinalize: vi.fn().mockResolvedValue(undefined),
+  adminTournamentPayout: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../server/api/share/create.js', () => ({ default: mocks.shareCreate }));
@@ -16,6 +20,10 @@ vi.mock('../server/api/license/signing-public-key.js', () => ({ default: mocks.s
 vi.mock('../server/api/user/licenses/desktop-code.js', () => ({ default: mocks.desktopCode }));
 vi.mock('../server/api/user/licenses/desktop-exchange.js', () => ({ default: mocks.desktopExchange }));
 vi.mock('../server/api/user/licenses/desktop-validate.js', () => ({ default: mocks.desktopValidate }));
+vi.mock('../server/api/tournament/prizes.js', () => ({ default: mocks.tournamentPrizes }));
+vi.mock('../server/api/admin/tournament.js', () => ({ default: mocks.adminTournament }));
+vi.mock('../server/api/admin/tournament/finalize.js', () => ({ default: mocks.adminTournamentFinalize }));
+vi.mock('../server/api/admin/tournament/payout.js', () => ({ default: mocks.adminTournamentPayout }));
 
 import handler from '../api/router.js';
 
@@ -69,6 +77,43 @@ describe('Vercel API catch-all router', () => {
     await handler(req, response);
 
     expect(mocks.signingPublicKey).toHaveBeenCalledWith(req, response);
+  });
+
+  it('routes public and admin tournament endpoints', async () => {
+    const publicRequest = {
+      method: 'GET',
+      headers: {},
+      query: { path: ['tournament', 'prizes'] },
+    } as ApiRequest;
+    const adminRequest = {
+      method: 'GET',
+      headers: {},
+      query: { path: ['admin', 'tournament'] },
+    } as ApiRequest;
+    const finalizeRequest = {
+      method: 'POST',
+      headers: {},
+      query: { path: ['admin', 'tournament', 'finalize'] },
+    } as ApiRequest;
+    const payoutRequest = {
+      method: 'POST',
+      headers: {},
+      query: { path: ['admin', 'tournament', 'payout'] },
+    } as ApiRequest;
+    const publicResponse = responseHarness();
+    const adminResponse = responseHarness();
+    const finalizeResponse = responseHarness();
+    const payoutResponse = responseHarness();
+
+    await handler(publicRequest, publicResponse.response);
+    await handler(adminRequest, adminResponse.response);
+    await handler(finalizeRequest, finalizeResponse.response);
+    await handler(payoutRequest, payoutResponse.response);
+
+    expect(mocks.tournamentPrizes).toHaveBeenCalledWith(publicRequest, publicResponse.response);
+    expect(mocks.adminTournament).toHaveBeenCalledWith(adminRequest, adminResponse.response);
+    expect(mocks.adminTournamentFinalize).toHaveBeenCalledWith(finalizeRequest, finalizeResponse.response);
+    expect(mocks.adminTournamentPayout).toHaveBeenCalledWith(payoutRequest, payoutResponse.response);
   });
 
   it('routes desktop-code, exchange, and validation through the shared function', async () => {

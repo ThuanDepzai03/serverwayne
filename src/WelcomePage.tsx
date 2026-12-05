@@ -13,6 +13,7 @@ export default function WelcomePage() {
         <nav className="welcome-nav-links" aria-label="Main navigation">
           <a href="#welcome">Welcome</a>
           <a href="#community">Community</a>
+          <a href="/tournament">Tournament prizes</a>
         </nav>
         <div className="welcome-nav-actions">
           <a className="welcome-nav-login" href="/login">Sign in</a>

@@ -35,11 +35,14 @@ import {
   RefreshCcw,
   Search,
   ShieldCheck,
+  Trophy,
   X,
 } from 'lucide-react';
 import WelcomePage from './WelcomePage';
 import UserPortal from './UserPortal';
 import AdminOrdersPage from './AdminOrdersPage';
+import AdminTournamentPage from './AdminTournamentPage';
+import TournamentPage from './TournamentPage';
 
 type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'lifetime';
 type Status = 'active' | 'expired' | 'revoked' | 'unactivated';
@@ -477,6 +480,7 @@ function AdminConsole() {
             <Monitor size={17} /><span>Devices</span>{activeSection === 'devices' && <span className="active-indicator" />}
           </button>
           <a className="side-link" href="/admin/orders"><CreditCard size={17} /><span>Purchase orders</span></a>
+          <a className="side-link" href="/admin/tournament"><Trophy size={17} /><span>Tournament prizes</span></a>
         </nav>
         <div className="sidebar-bottom">
           <div className="side-rule" />
@@ -704,6 +708,8 @@ function AdminConsole() {
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
   if (path === '/admin/orders') return <AdminOrdersPage />;
+  if (path === '/admin/tournament') return <AdminTournamentPage />;
+  if (path === '/tournament') return <TournamentPage />;
   if (path === '/admin' || path.startsWith('/admin/')) return <AdminConsole />;
   if (path === '/login') return <UserPortal page="login" />;
   if (path === '/register') return <UserPortal page="register" />;

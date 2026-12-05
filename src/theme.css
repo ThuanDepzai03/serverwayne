@@ -52,7 +52,8 @@ html[data-theme='dark'] .main-area,
 html[data-theme='dark'] .portal-dashboard,
 html[data-theme='dark'] .portal-auth-page,
 html[data-theme='dark'] .portal-claim-page,
-html[data-theme='dark'] .admin-orders-page {
+html[data-theme='dark'] .admin-orders-page,
+html[data-theme='dark'] .tournament-page {
   color: var(--wayne-text);
   background: var(--wayne-bg);
 }
@@ -67,6 +68,11 @@ html[data-theme='dark'] .portal-sidebar {
 html[data-theme='dark'] .topbar,
 html[data-theme='dark'] .portal-topbar,
 html[data-theme='dark'] .admin-orders-header {
+  color: var(--wayne-text);
+  background: rgba(20, 20, 26, .92);
+  border-color: var(--wayne-line);
+}
+html[data-theme='dark'] .tournament-header {
   color: var(--wayne-text);
   background: rgba(20, 20, 26, .92);
   border-color: var(--wayne-line);
@@ -123,7 +129,8 @@ html[data-theme='dark'] :is(
   .portal-launch-fallback, .portal-stat-grid article, .portal-contact-card,
   .portal-link-license, .portal-license-card, .portal-share-banner,
   .portal-share-intro, .portal-plan-card, .portal-payment-card, .portal-order-list,
-  .portal-share-row, .portal-claim-form, .admin-order-list, .admin-orders-login
+  .portal-share-row, .portal-claim-form, .admin-order-list, .admin-orders-login,
+  .tournament-quarter, .tournament-history-list > article, .tournament-admin-stats > article
 ) {
   color: var(--wayne-text);
   background: var(--wayne-surface);
@@ -137,7 +144,9 @@ html[data-theme='dark'] :is(
   .portal-license-title > strong, .portal-share-banner strong,
   .portal-share-intro strong, .portal-plan-card h2, .portal-payment-heading h2,
   .portal-section-heading h2, .admin-orders-title h1, .admin-orders-login h1,
-  .admin-order-main strong, .admin-order-price, .panel-heading h2, .page-heading h1,
+  .admin-order-main strong, .admin-order-price, .tournament-heading h1, .tournament-quarter-heading h2,
+  .tournament-section-heading h2, .tournament-admin-heading h2, .tournament-prize-card > strong,
+  .tournament-history-title strong, .tournament-admin-stats > article > strong, .panel-heading h2, .page-heading h1,
   .login-panel h2, .policy-panel h3, .stats-strip strong, .table-toolbar h2
 ) {
   color: var(--wayne-text);
@@ -150,6 +159,8 @@ html[data-theme='dark'] :is(
   .portal-license-meta, .portal-share-row-key small, .portal-share-existing > span,
   .portal-payment-card > p, .portal-payment-footnote, .portal-order-list article small,
   .admin-orders-title p, .admin-order-main small, .admin-order-main code,
+  .tournament-heading p, .tournament-prize-card > span, .tournament-prize-card > small, .tournament-note,
+  .tournament-empty, .tournament-admin-stats > article > span,
   .admin-orders-empty, .page-subtitle, .form-kicker, .policy-item small,
   .policy-footer, .result-heading small, .login-description
 ) {
@@ -159,7 +170,8 @@ html[data-theme='dark'] :is(
 html[data-theme='dark'] :is(
   .portal-auth-page input, .portal-claim-page input, .portal-claim-page select,
   .portal-dashboard input, .portal-dashboard select, .admin-orders-login input,
-  .portal-link-license input, .portal-claim-form input
+  .portal-link-license input, .portal-claim-form input, .tournament-winner-form input,
+  .tournament-payout-actions input
 ) {
   color: var(--wayne-text);
   background: #101015;
@@ -168,6 +180,7 @@ html[data-theme='dark'] :is(
 html[data-theme='dark'] :is(.portal-form label, .portal-claim-form label, .admin-orders-login label) {
   color: #d4d4d8;
 }
+html[data-theme='dark'] .tournament-winner-form label { color: #d4d4d8; }
 html[data-theme='dark'] input::placeholder { color: #71717a; }
 html[data-theme='dark'] .portal-auth-switch {
   color: var(--wayne-muted);
@@ -197,17 +210,23 @@ html[data-theme='dark'] .portal-contact-card > a,
 html[data-theme='dark'] .portal-contact-link,
 html[data-theme='dark'] .portal-link-license button,
 html[data-theme='dark'] .portal-plan-badge,
-html[data-theme='dark'] .admin-orders-login form > button {
+html[data-theme='dark'] .admin-orders-login form > button,
+html[data-theme='dark'] .tournament-admin-heading > button,
+html[data-theme='dark'] .tournament-winner-form > button {
   color: #fff;
   background: var(--wayne-accent);
 }
 html[data-theme='dark'] .portal-back,
 html[data-theme='dark'] .portal-signout,
 html[data-theme='dark'] .admin-orders-header > a,
-html[data-theme='dark'] .admin-orders-header > button { color: var(--wayne-muted); }
+html[data-theme='dark'] .admin-orders-header > button,
+html[data-theme='dark'] .tournament-header > a,
+html[data-theme='dark'] .tournament-header > button,
+html[data-theme='dark'] .tournament-header > span { color: var(--wayne-muted); }
 html[data-theme='dark'] .portal-back:hover,
 html[data-theme='dark'] .portal-signout:hover,
-html[data-theme='dark'] .admin-orders-header > a:hover { color: #c4b5fd; }
+html[data-theme='dark'] .admin-orders-header > a:hover,
+html[data-theme='dark'] .tournament-header > a:hover { color: #c4b5fd; }
 html[data-theme='dark'] .portal-topbar > div strong { color: var(--wayne-text); }
 html[data-theme='dark'] .portal-launch-fallback code,
 html[data-theme='dark'] .portal-license-info code,
@@ -221,7 +240,20 @@ html[data-theme='dark'] .admin-issued-key code {
 html[data-theme='dark'] .portal-sidebar-bottom,
 html[data-theme='dark'] .portal-payment-card dl > div,
 html[data-theme='dark'] .portal-order-list article,
-html[data-theme='dark'] .admin-order-list > article { border-color: var(--wayne-line); }
+html[data-theme='dark'] .admin-order-list > article,
+html[data-theme='dark'] .tournament-prize-card,
+html[data-theme='dark'] .tournament-winner-form { border-color: var(--wayne-line); }
+html[data-theme='dark'] .tournament-prize-card,
+html[data-theme='dark'] .tournament-winner-form,
+html[data-theme='dark'] .tournament-payout-row { background: var(--wayne-card); }
+html[data-theme='dark'] .tournament-payout-row { border-color: var(--wayne-line); }
+html[data-theme='dark'] .tournament-payout-row > div:first-child span,
+html[data-theme='dark'] .tournament-payout-row > p { color: var(--wayne-muted); }
+html[data-theme='dark'] .tournament-payout-actions button { color: #86efac; background: #13261c; }
+html[data-theme='dark'] .tournament-prize-icon { color: #c4b5fd; background: var(--wayne-accent-soft); }
+html[data-theme='dark'] .tournament-status { color: #fcd34d; background: #322c17; }
+html[data-theme='dark'] .tournament-status.is-final { color: #86efac; background: #13261c; }
+html[data-theme='dark'] .tournament-history-title > span { color: #86efac; }
 html[data-theme='dark'] .portal-empty,
 html[data-theme='dark'] .active-duration-item,
 html[data-theme='dark'] .key-output,

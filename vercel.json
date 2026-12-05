@@ -5,6 +5,7 @@
     { "source": "/register", "destination": "/index.html" },
     { "source": "/reset-password", "destination": "/index.html" },
     { "source": "/dashboard", "destination": "/index.html" },
+    { "source": "/tournament", "destination": "/index.html" },
     { "source": "/share/:path*", "destination": "/index.html" },
     { "source": "/admin", "destination": "/index.html" },
     { "source": "/admin/:path*", "destination": "/index.html" }
