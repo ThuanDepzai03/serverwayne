@@ -1,18 +1,48 @@
 -- Convert each approved order at 1.15x the VND/USD rate, rounded up to the next $0.50 increment.
-alter table public.purchase_orders
-  add column prize_contribution_cents bigint generated always as (
-    case
-      when status = 'approved'
-        then ((price_vnd::bigint * 23 + 249999) / 250000) * 50
-      else 0
-    end
-  ) stored;
+do $$
+declare
+  existing_generation "char";
+  existing_type text;
+  existing_expression text;
+begin
+  select attribute.attgenerated, format_type(attribute.atttypid, attribute.atttypmod), pg_get_expr(definition.adbin, definition.adrelid)
+  into existing_generation, existing_type, existing_expression
+  from pg_attribute as attribute
+  left join pg_attrdef as definition
+    on definition.adrelid = attribute.attrelid
+    and definition.adnum = attribute.attnum
+  where attribute.attrelid = 'public.purchase_orders'::regclass
+    and attribute.attname = 'prize_contribution_cents'
+    and not attribute.attisdropped;
 
-create index purchase_orders_approved_reviewed_idx
+  if not found then
+    alter table public.purchase_orders
+      add column prize_contribution_cents bigint generated always as (
+        case
+          when status = 'approved'
+            then ((price_vnd::bigint * 23 + 249999) / 250000) * 50
+          else 0
+        end
+      ) stored;
+  elsif existing_generation <> 's'
+    or existing_type <> 'bigint'
+    or existing_expression is null
+    or position('price_vnd' in existing_expression) = 0
+    or position('approved' in existing_expression) = 0
+    or position('23' in existing_expression) = 0
+    or position('249999' in existing_expression) = 0
+    or position('250000' in existing_expression) = 0
+    or position('50' in existing_expression) = 0 then
+    raise exception 'purchase_orders.prize_contribution_cents already exists with an unexpected definition';
+  end if;
+end;
+$$;
+
+create index if not exists purchase_orders_approved_reviewed_idx
   on public.purchase_orders (reviewed_at)
   where status = 'approved';
 
-create table public.tournament_results (
+create table if not exists public.tournament_results (
   quarter_start date primary key,
   quarter_end date not null,
   total_pool_cents bigint not null check (total_pool_cents >= 0),
@@ -45,7 +75,7 @@ alter table public.tournament_results enable row level security;
 revoke all on table public.tournament_results from public, anon, authenticated;
 grant select, insert, update on table public.tournament_results to service_role;
 
-create table public.tournament_payouts (
+create table if not exists public.tournament_payouts (
   quarter_start date not null references public.tournament_results(quarter_start) on delete cascade,
   place smallint not null check (place in (1, 2, 3)),
   team_name text not null,
@@ -62,7 +92,7 @@ alter table public.tournament_payouts enable row level security;
 revoke all on table public.tournament_payouts from public, anon, authenticated;
 grant select, insert, update on table public.tournament_payouts to service_role;
 
-create function public.calculate_tournament_prize_shares(p_pool_cents bigint)
+create or replace function public.calculate_tournament_prize_shares(p_pool_cents bigint)
 returns jsonb
 language sql
 immutable
@@ -125,7 +155,7 @@ as $$
   from ranked_shares;
 $$;
 
-create function public.public_tournament_prizes()
+create or replace function public.public_tournament_prizes()
 returns jsonb
 language plpgsql
 stable
@@ -199,7 +229,7 @@ begin
 end;
 $$;
 
-create function public.admin_tournament_summary()
+create or replace function public.admin_tournament_summary()
 returns jsonb
 language plpgsql
 stable
@@ -318,7 +348,7 @@ begin
 end;
 $$;
 
-create function public.admin_finalize_tournament(
+create or replace function public.admin_finalize_tournament(
   p_quarter_start date,
   p_first_place_team text,
   p_second_place_team text,
@@ -436,7 +466,7 @@ begin
 end;
 $$;
 
-create function public.admin_mark_tournament_payout(
+create or replace function public.admin_mark_tournament_payout(
   p_quarter_start date,
   p_place integer,
   p_payment_reference text
