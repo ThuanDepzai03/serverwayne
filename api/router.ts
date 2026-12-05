@@ -16,6 +16,8 @@ import shareLink from '../server/api/share/[code].js';
 import userDashboard from '../server/api/user/dashboard.js';
 import userOrders from '../server/api/user/orders.js';
 import userLicenseLink from '../server/api/user/licenses/link.js';
+import userLicenseActivate from '../server/api/user/licenses/activate.js';
+import userLicenseValidate from '../server/api/user/licenses/validate.js';
 import type { ApiRequest, ApiResponse } from '../server/api/_lib/license.js';
 
 type RouteHandler = (req: ApiRequest, res: ApiResponse) => Promise<unknown>;
@@ -35,6 +37,8 @@ const staticRoutes: Record<string, RouteHandler> = {
   'user/dashboard': userDashboard,
   'user/orders': userOrders,
   'user/licenses/link': userLicenseLink,
+  'user/licenses/activate': userLicenseActivate,
+  'user/licenses/validate': userLicenseValidate,
 };
 
 function getPathSegments(req: ApiRequest): string[] {

@@ -61,8 +61,8 @@ describe('automatic trial API', () => {
 
     expect(mocks.rpc).toHaveBeenCalledWith('create_or_get_trial', {
       p_key: expect.stringMatching(/^[A-Za-z0-9_-]{32}$/),
-      p_hwid: 'known-device-hwid',
       p_hwid_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      p_legacy_hwid_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({

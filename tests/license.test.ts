@@ -1,4 +1,4 @@
-import { generateKeyPairSync, verify } from 'node:crypto';
+import { createHmac, generateKeyPairSync, verify } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
   createAdminLicenseHandlers,
@@ -49,13 +49,17 @@ const activeTrial = {
 describe('license API handlers', () => {
   it('activates only through the atomic database RPC and signs license claims', async () => {
     const client = clientWithRpc({ valid: true, license: activeTrial });
-    const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey } });
+    const handlers = createLicenseHandlers({
+      client,
+      env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey, HWID_HASH_SECRET: 'private-hash-secret' },
+    });
     const { response, result } = responseHarness();
 
     await handlers.activate(request('POST', { key: 'trial-key', hwid: 'device-a' }), response);
 
     expect(client.rpc).toHaveBeenCalledWith('activate_license', {
-      p_key: 'trial-key', p_hwid: 'device-a',
+      p_key: 'trial-key',
+      p_hwid_hash: createHmac('sha256', 'private-hash-secret').update('device-a').digest('hex'),
     });
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({
@@ -78,7 +82,10 @@ describe('license API handlers', () => {
 
   it('returns invalid for an unbound or differently bound license as decided by the database', async () => {
     const client = clientWithRpc({ valid: false });
-    const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey } });
+    const handlers = createLicenseHandlers({
+      client,
+      env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey, HWID_HASH_SECRET: 'private-hash-secret' },
+    });
     const { response, result } = responseHarness();
 
     await handlers.activate(request('POST', { key: 'trial-key', hwid: 'device-b' }), response);
@@ -88,21 +95,28 @@ describe('license API handlers', () => {
 
   it('validates without requesting any activation or renewal operation', async () => {
     const client = clientWithRpc({ valid: true, license: activeTrial });
-    const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey } });
+    const handlers = createLicenseHandlers({
+      client,
+      env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey, HWID_HASH_SECRET: 'private-hash-secret' },
+    });
     const { response, result } = responseHarness();
 
     await handlers.validate(request('POST', { key: 'trial-key', hwid: 'device-a' }), response);
 
     expect(client.rpc).toHaveBeenCalledOnce();
     expect(client.rpc).toHaveBeenCalledWith('validate_license', {
-      p_key: 'trial-key', p_hwid: 'device-a',
+      p_key: 'trial-key',
+      p_hwid_hash: createHmac('sha256', 'private-hash-secret').update('device-a').digest('hex'),
     });
     expect(result.body).toMatchObject({ valid: true, key: 'trial-key', hwid: 'device-a' });
   });
 
   it('logs validation RPC failures with request ID without logging license credentials', async () => {
     const client = clientWithRpc(null, { code: 'PGRST202', message: 'validate_license RPC not found' });
-    const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey } });
+    const handlers = createLicenseHandlers({
+      client,
+      env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey, HWID_HASH_SECRET: 'private-hash-secret' },
+    });
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { response, result } = responseHarness();
 
@@ -117,7 +131,7 @@ describe('license API handlers', () => {
       route: '/api/validate',
       stage: 'validate_license RPC',
       request_id: 'iad1::request-123',
-      error: { code: 'PGRST202', message: 'validate_license RPC not found' },
+      error: { code: 'PGRST202' },
     });
     expect(JSON.stringify(entry)).not.toContain('private-test-key');
     expect(JSON.stringify(entry)).not.toContain('private-test-hwid');
@@ -127,7 +141,10 @@ describe('license API handlers', () => {
   it('marks lifetime licenses and rejects invalid methods and malformed bodies', async () => {
     const lifetime = { ...activeTrial, plan: 'lifetime' as const, expires_at: null };
     const client = clientWithRpc({ valid: true, license: lifetime });
-    const handlers = createLicenseHandlers({ client, env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey } });
+    const handlers = createLicenseHandlers({
+      client,
+      env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey, HWID_HASH_SECRET: 'private-hash-secret' },
+    });
     const first = responseHarness();
     await handlers.validate(request('POST', { key: 'trial-key', hwid: 'device-a' }), first.response);
     expect(first.result.body).toMatchObject({ valid: true, lifetime: true, expires_at: null });
@@ -265,14 +282,14 @@ describe('license API handlers', () => {
     expect(result.body?.license).toMatchObject({ plan: 'day', duration_hours: 72 });
   });
 
-  it('updates plan, expiry, HWID, and revoke state through the admin RPC', async () => {
+  it('updates plan, expiry, device limit, and revoke state through the admin RPC', async () => {
     const client = clientWithRpc({ ...activeTrial, plan: 'week', duration_hours: 168 });
     const handlers = createAdminLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });
     const { response, result } = responseHarness();
     const req = {
       ...request('PATCH', {
         plan: 'week', duration_hours: 168, expires_at: '2026-12-12T12:00:00.000Z',
-        revoked: false, hwid: 'device-new',
+        revoked: false, max_hwid_count: 4,
       }, { authorization: 'Bearer private-admin-secret' }),
       query: { key: 'trial-key' },
     } as ApiRequest;
@@ -281,7 +298,7 @@ describe('license API handlers', () => {
 
     expect(client.rpc).toHaveBeenCalledWith('admin_update_license', {
       p_key: 'trial-key', p_plan: 'week', p_duration_hours: 168,
-      p_expires_at: '2026-12-12T12:00:00.000Z', p_revoked: false, p_hwid: 'device-new',
+      p_expires_at: '2026-12-12T12:00:00.000Z', p_revoked: false, p_max_hwid_count: 4,
     });
     expect(result.status).toBe(200);
   });
@@ -330,7 +347,7 @@ describe('license API handlers', () => {
     const client = clientWithRpc({ valid: false });
     const handlers = createLicenseHandlers({
       client,
-      env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey },
+      env: { LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey, HWID_HASH_SECRET: 'private-hash-secret' },
       rateLimiter: limiter,
     });
     const { response, result } = responseHarness();

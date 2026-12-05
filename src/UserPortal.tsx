@@ -31,6 +31,7 @@ type ShareLink = {
   reward_days: number;
 };
 type CustomerLicense = {
+  license_id: string;
   key: string;
   plan: string;
   duration_hours: number;
@@ -39,6 +40,8 @@ type CustomerLicense = {
   revoked: boolean;
   created_at: string;
   share_bonus_hours: number;
+  hwid_count: number;
+  max_hwid_count: number;
   status: LicenseStatus;
   remaining_seconds: number | null;
   share_link?: ShareLink | null;
@@ -146,7 +149,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
   const [payment, setPayment] = useState<PaymentDetails | null>(null);
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
   const [claimCode, setClaimCode] = useState(code ?? '');
-  const [claimLicenseKey, setClaimLicenseKey] = useState('');
+  const [claimLicenseId, setClaimLicenseId] = useState('');
   const [licenseKeyInput, setLicenseKeyInput] = useState('');
   const [publicShare, setPublicShare] = useState<Record<string, unknown> | null>(null);
   const [copied, setCopied] = useState('');
@@ -394,7 +397,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
     });
   }
 
-  async function createShareLink(licenseKey: string) {
+  async function createShareLink(licenseId: string) {
     if (!session) return;
     setLoading(true);
     setError('');
@@ -402,7 +405,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
     try {
       await apiRequest('/api/share/create', session.access_token, {
         method: 'POST',
-        body: JSON.stringify({ license_key: licenseKey }),
+        body: JSON.stringify({ license_id: licenseId }),
       });
       await refreshDashboard();
       setNotice('Đã tạo link chia sẻ. Link có hiệu lực 24 giờ, tối đa 10 lượt nhận.');
@@ -421,7 +424,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
     try {
       await apiRequest('/api/share/reward', session.access_token, {
         method: 'POST',
-        body: JSON.stringify({ code: codeValue.trim(), license_key: claimLicenseKey }),
+        body: JSON.stringify({ code: codeValue.trim(), license_id: claimLicenseId }),
       });
       await refreshDashboard();
       setNotice('Đã cộng thêm 3 ngày vào license trial.');
@@ -548,16 +551,16 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
           {active && session ? (
             <div className="portal-form">
               <label>License trial đang hoạt động
-                <select value={claimLicenseKey} onChange={(event) => setClaimLicenseKey(event.currentTarget.value)}>
+                <select value={claimLicenseId} onChange={(event) => setClaimLicenseId(event.currentTarget.value)}>
                   <option value="">Chọn license</option>
                   {dashboard.licenses.filter((license) => license.plan === 'trial' && license.status === 'active').map((license) => (
-                    <option key={license.key} value={license.key}>{license.key.slice(0, 10)}… · còn {license.remaining_seconds ? `${Math.floor(license.remaining_seconds / 86400)} ngày` : 'đang hoạt động'}</option>
+                    <option key={license.license_id} value={license.license_id}>{license.key} · còn {license.remaining_seconds ? `${Math.floor(license.remaining_seconds / 86400)} ngày` : 'đang hoạt động'}</option>
                   ))}
                 </select>
               </label>
               {error && <div className="portal-alert portal-alert-error"><X size={15} />{error}</div>}
               {notice && <div className="portal-alert portal-alert-success"><Check size={15} />{notice}</div>}
-              <button className="portal-submit" type="button" onClick={() => void claimShare()} disabled={loading || !claimLicenseKey}>
+              <button className="portal-submit" type="button" onClick={() => void claimShare()} disabled={loading || !claimLicenseId}>
                 {loading ? 'Đang nhận thưởng…' : 'Nhận 3 ngày'} <ArrowRight size={16} />
               </button>
             </div>
@@ -616,7 +619,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
             </div>
             <div className="portal-section-heading"><div><span className="portal-kicker">GẦN ĐÂY</span><h2>License của bạn</h2></div><button className="portal-inline-link" onClick={() => setActiveTab('licenses')}>Xem tất cả <ArrowRight size={14} /></button></div>
             <div className="portal-license-list">
-              {dashboard.licenses.slice(0, 3).map((license) => <LicenseCard key={license.key} license={license} onCopy={(value) => void copyText(value, license.key)} copied={copied === license.key} />)}
+              {dashboard.licenses.slice(0, 3).map((license) => <LicenseCard key={license.license_id} license={license} />)}
               {!dashboard.licenses.length && <EmptyState icon={<KeyRound size={20} />} title="Chưa có license" description="License trial hoặc key đã mua sẽ xuất hiện ở đây." action="Xem các gói key" onClick={() => setActiveTab('purchase')} />}
             </div>
             <div className="portal-share-banner">
@@ -629,7 +632,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
           {activeTab === 'licenses' && <>
             <div className="portal-heading"><div><div className="portal-label"><span /> TÀI SẢN CỦA BẠN</div><h1>License của tôi</h1><p>Trạng thái và thời hạn được lấy trực tiếp từ server.</p></div></div>
             <div className="portal-license-list">
-              {dashboard.licenses.map((license) => <LicenseCard key={license.key} license={license} onCopy={(value) => void copyText(value, license.key)} copied={copied === license.key} />)}
+              {dashboard.licenses.map((license) => <LicenseCard key={license.license_id} license={license} />)}
               {!dashboard.licenses.length && <EmptyState icon={<KeyRound size={20} />} title="Chưa có license" description="Bạn có thể chọn gói mua hoặc kích hoạt trial bằng ứng dụng Wayne." action="Xem các gói key" onClick={() => setActiveTab('purchase')} />}
             </div>
             <section className="portal-link-license">
@@ -675,14 +678,14 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
             <div className="portal-section-heading"><div><span className="portal-kicker">LINK CỦA BẠN</span><h2>Tạo link chia sẻ</h2></div></div>
             <div className="portal-share-list">
               {dashboard.licenses.filter((license) => license.status === 'active').map((license) => (
-                <article className="portal-share-row" key={license.key}>
+                <article className="portal-share-row" key={license.license_id}>
                   <div className="portal-share-row-key"><span className="portal-status-dot" /><div><strong>{license.plan === 'trial' ? 'Trial license' : `${license.plan} license`}</strong><small>{license.key.slice(0, 12)}… · thưởng đã dùng {Math.floor(license.share_bonus_hours / 24)}/30 ngày</small></div></div>
                   {license.share_link ? (
                     <div className="portal-share-existing">
                       <span>{license.share_link.claim_count}/{license.share_link.max_claims} lượt</span>
-                      <button onClick={() => void copyText(`${window.location.origin}/share/${license.share_link?.code}`, license.key)}>{copied === license.key ? <Check size={14} /> : <Copy size={14} />} Sao chép link</button>
+                      <button onClick={() => void copyText(`${window.location.origin}/share/${license.share_link?.code}`, license.license_id)}>{copied === license.license_id ? <Check size={14} /> : <Copy size={14} />} Sao chép link</button>
                     </div>
-                  ) : <button className="portal-small-button" onClick={() => void createShareLink(license.key)} disabled={loading}><Plus size={14} /> Tạo link</button>}
+                  ) : <button className="portal-small-button" onClick={() => void createShareLink(license.license_id)} disabled={loading}><Plus size={14} /> Tạo link</button>}
                 </article>
               ))}
               {!dashboard.licenses.some((license) => license.status === 'active') && <EmptyState icon={<Share2 size={20} />} title="Chưa có license hoạt động" description="Cần license đang hoạt động để tạo link chia sẻ." action="Xem license" onClick={() => setActiveTab('licenses')} />}
@@ -693,9 +696,9 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
                 <input value={claimCode} onChange={(event) => setClaimCode(event.currentTarget.value)} placeholder="Dán link hoặc mã share tại đây" />
               </label>
               <label>License trial đang hoạt động
-                <select value={claimLicenseKey} onChange={(event) => setClaimLicenseKey(event.currentTarget.value)}>
+                <select value={claimLicenseId} onChange={(event) => setClaimLicenseId(event.currentTarget.value)}>
                   <option value="">Chọn license trial</option>
-                  {trialLicenses.map((license) => <option key={license.key} value={license.key}>{license.key.slice(0, 12)}…</option>)}
+                  {trialLicenses.map((license) => <option key={license.license_id} value={license.license_id}>{license.key}</option>)}
                 </select>
               </label>
               <button className="portal-submit" onClick={() => {
@@ -706,7 +709,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
                 }
                 setClaimCode(match[1]);
                 void claimShare(match[1]);
-              }} disabled={loading || !claimLicenseKey}><BadgeCheck size={15} /> Nhận thêm 3 ngày</button>
+              }} disabled={loading || !claimLicenseId}><BadgeCheck size={15} /> Nhận thêm 3 ngày</button>
             </div>
           </>}
         </div>
@@ -715,10 +718,8 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
   );
 }
 
-function LicenseCard({ license, onCopy, copied }: {
+function LicenseCard({ license }: {
   license: CustomerLicense;
-  onCopy: (value: string) => void;
-  copied: boolean;
 }) {
   const statusText: Record<LicenseStatus, string> = {
     active: 'Đang hoạt động',
@@ -737,7 +738,6 @@ function LicenseCard({ license, onCopy, copied }: {
           {license.share_bonus_hours > 0 && <span><Share2 size={13} /> +{license.share_bonus_hours / 24} ngày share</span>}
         </div>
       </div>
-      <button className="portal-copy-key" onClick={() => onCopy(license.key)} aria-label="Sao chép license key">{copied ? <Check size={15} /> : <Copy size={15} />}</button>
     </article>
   );
 }

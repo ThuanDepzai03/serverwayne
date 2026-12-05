@@ -45,7 +45,8 @@ type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'lifetime';
 type Status = 'active' | 'expired' | 'revoked' | 'unactivated';
 type License = {
   key: string;
-  hwid: string | null;
+  hwid_count: number;
+  max_hwid_count: number;
   plan: Plan;
   duration_hours: number;
   expires_at: string | null;
@@ -75,7 +76,7 @@ type EditDraft = {
   duration_hours: number | string;
   expires_at: string;
   revoked: boolean;
-  hwid: string;
+  max_hwid_count: number | string;
 };
 type ConfirmAction = { license: License; action: 'revoke' | 'lifetime' | 'reset-hwid' } | null;
 
@@ -157,11 +158,6 @@ function durationLabel(hours: number) {
     return `${days} ${days === 1 ? 'day' : 'days'}`;
   }
   return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
-}
-
-function licenseActivityTime(license: License) {
-  const timestamp = Date.parse(license.last_seen_at ?? license.activated_at ?? license.created_at);
-  return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
 function routeForKey(key: string) {
@@ -300,7 +296,7 @@ function AdminConsole() {
       duration_hours: license.duration_hours,
       expires_at: localDateTime(license.expires_at),
       revoked: license.revoked,
-      hwid: license.hwid ?? '',
+      max_hwid_count: license.max_hwid_count,
     });
   }
 
@@ -320,7 +316,7 @@ function AdminConsole() {
             ? null
             : new Date(draft.expires_at).toISOString(),
           revoked: draft.revoked,
-          hwid: draft.hwid.trim() || null,
+          max_hwid_count: Number(draft.max_hwid_count),
         }),
       });
       setEditing(null);
@@ -364,7 +360,7 @@ function AdminConsole() {
         ? 'License revoked; the next validation will reject it'
         : confirmAction.action === 'lifetime'
           ? 'License is now lifetime; activation data was preserved'
-          : 'HWID cleared; activation and expiry were preserved');
+          : 'Device bindings cleared; activation and expiry were preserved');
       setConfirmAction(null);
       await loadLicenses();
     } catch (actionError) {
@@ -399,8 +395,7 @@ function AdminConsole() {
 
   const visibleLicenses = licenses.filter((license) => {
     const needle = search.trim().toLowerCase();
-    const matchesText = !needle || license.key.toLowerCase().includes(needle) ||
-      (license.hwid ?? '').toLowerCase().includes(needle);
+    const matchesText = !needle || license.key.toLowerCase().includes(needle);
     return matchesText && (statusFilter === 'all' || license.status === statusFilter) &&
       (planFilter === 'all' || license.plan === planFilter);
   });
@@ -410,31 +405,27 @@ function AdminConsole() {
     unactivated: licenses.filter((license) => license.status === 'unactivated').length,
     revoked: licenses.filter((license) => license.status === 'revoked').length,
   };
-  const activeByHwid = new Map<string, License>();
-  for (const license of licenses) {
-    if (license.status !== 'active' || !license.hwid) continue;
-    const current = activeByHwid.get(license.hwid);
-    if (!current || licenseActivityTime(license) > licenseActivityTime(current)) {
-      activeByHwid.set(license.hwid, license);
-    }
-  }
   const activeDurationCounts = new Map<string, { plan: Plan; durationHours: number; count: number }>();
-  for (const license of activeByHwid.values()) {
+  for (const license of licenses) {
+    if (license.status !== 'active' || license.hwid_count === 0) continue;
     const key = `${license.plan}:${license.duration_hours}`;
     const group = activeDurationCounts.get(key);
-    if (group) group.count += 1;
+    if (group) group.count += license.hwid_count;
     else activeDurationCounts.set(key, {
       plan: license.plan,
       durationHours: license.duration_hours,
-      count: 1,
+      count: license.hwid_count,
     });
   }
+  const activeDeviceCount = licenses
+    .filter((license) => license.status === 'active')
+    .reduce((count, license) => count + license.hwid_count, 0);
   const activeDurationGroups = [...activeDurationCounts.values()]
     .sort((left, right) => left.durationHours - right.durationHours);
 
   const rows = visibleLicenses.map((license) => (
     <Table.Tr key={license.key}>
-      <Table.Td><span className="table-hwid">{license.hwid || 'Not bound'}</span></Table.Td>
+      <Table.Td>{license.hwid_count} / {license.max_hwid_count === -1 ? 'Unlimited' : license.max_hwid_count}</Table.Td>
       <Table.Td><code className="table-key">{license.key}</code></Table.Td>
       <Table.Td><span className={`plan-tag plan-${license.plan}`}>{planLabel(license.plan)}</span></Table.Td>
       <Table.Td><Badge color={statusColor(license.status)} variant="light" size="sm">{planLabel(license.status)}</Badge></Table.Td>
@@ -448,19 +439,21 @@ function AdminConsole() {
           <Tooltip label="Extend time"><ActionIcon variant="subtle" color="teal" aria-label="Extend license" disabled={license.plan === 'lifetime'} onClick={() => { setExtending(license); setExtendHours(24); setExtendBase('expiry'); }}><Clock3 size={15} /></ActionIcon></Tooltip>
           <Tooltip label="Set lifetime"><ActionIcon variant="subtle" color="orange" aria-label="Set lifetime" disabled={license.plan === 'lifetime'} onClick={() => setConfirmAction({ license, action: 'lifetime' })}><BadgeCheck size={16} /></ActionIcon></Tooltip>
           <Tooltip label="Revoke"><ActionIcon variant="subtle" color="red" aria-label="Revoke license" disabled={license.revoked} onClick={() => setConfirmAction({ license, action: 'revoke' })}><ShieldCheck size={15} /></ActionIcon></Tooltip>
-          <Tooltip label="Reset HWID"><ActionIcon variant="subtle" color="gray" aria-label="Reset HWID" disabled={!license.hwid} onClick={() => setConfirmAction({ license, action: 'reset-hwid' })}><RefreshCcw size={15} /></ActionIcon></Tooltip>
+          <Tooltip label="Reset devices"><ActionIcon variant="subtle" color="gray" aria-label="Reset devices" disabled={!license.hwid_count} onClick={() => setConfirmAction({ license, action: 'reset-hwid' })}><RefreshCcw size={15} /></ActionIcon></Tooltip>
           <Tooltip label="View history"><ActionIcon variant="subtle" color="gray" aria-label="View license history" onClick={() => void openHistory(license)}><History size={15} /></ActionIcon></Tooltip>
         </div>
       </Table.Td>
     </Table.Tr>
   ));
-  const deviceRows = [...activeByHwid.entries()]
-    .filter(([hwid]) => hwid.toLowerCase().includes(deviceSearch.trim().toLowerCase()))
-    .map(([hwid, license]) => (
-      <Table.Tr key={hwid}>
-        <Table.Td><span className="table-hwid" title={hwid}>{hwid}</span></Table.Td>
+  const deviceRows = licenses
+    .filter((license) => license.status === 'active' && license.hwid_count > 0 &&
+      license.key.toLowerCase().includes(deviceSearch.trim().toLowerCase()))
+    .map((license) => (
+      <Table.Tr key={license.key}>
+        <Table.Td><code className="table-key">{license.key}</code></Table.Td>
         <Table.Td><span className={`plan-tag plan-${license.plan}`}>{planLabel(license.plan)}</span></Table.Td>
         <Table.Td>{durationLabel(license.duration_hours)}</Table.Td>
+        <Table.Td>{license.hwid_count} / {license.max_hwid_count === -1 ? 'Unlimited' : license.max_hwid_count}</Table.Td>
         <Table.Td><Badge color="teal" variant="light" size="sm">Active</Badge></Table.Td>
         <Table.Td className="date-cell">{formatDate(license.expires_at)}</Table.Td>
         <Table.Td><span className="remaining-cell">{formatRemaining(license, Math.floor(now / 1000 - remainingSnapshotAt))}</span></Table.Td>
@@ -508,7 +501,7 @@ function AdminConsole() {
             <div className="login-copy">
               <div className="eyebrow"><span className="eyebrow-line" /> CONTROL ROOM</div>
               <Title order={1}>Good keys.<br /><em>Good control.</em></Title>
-              <Text className="login-description">Manage device-bound licenses, expiry, and access history from one private console.</Text>
+              <Text className="login-description">Manage licenses, device limits, expiry, and access history from one private console.</Text>
               <div className="login-promise"><ShieldCheck size={17} /><span>Encrypted session · 8 hour access</span></div>
             </div>
             <Card className="login-panel" padding="xl" radius="md" withBorder>
@@ -530,7 +523,7 @@ function AdminConsole() {
               <div>
                 <div className="eyebrow"><span className="eyebrow-line" /> {activeSection === 'devices' ? 'DEVICE OPERATIONS' : 'LICENSE OPERATIONS'}</div>
                 <Title order={1}>{activeSection === 'devices' ? 'Devices' : 'License management'}</Title>
-                <Text className="page-subtitle">{activeSection === 'devices' ? 'See active HWIDs and the license duration each device is using.' : 'Track activation, access, and expiry for every key.'}</Text>
+                <Text className="page-subtitle">{activeSection === 'devices' ? 'See active device bindings and per-license device limits.' : 'Track activation, access, and expiry for every key.'}</Text>
               </div>
               {activeSection === 'licenses' && <Button leftSection={<Plus size={16} />} onClick={() => { setNewPlan('trial'); setNewDuration(72); setCreateOpen(true); }}>Create license</Button>}
             </div>
@@ -550,7 +543,7 @@ function AdminConsole() {
               <div className="table-toolbar">
                 <div><Text className="form-kicker">KEY INVENTORY</Text><Title order={2}>Licenses <span className="result-count">{visibleLicenses.length}</span></Title></div>
                 <div className="filters">
-                  <TextInput leftSection={<Search size={15} />} placeholder="Search HWID or key" value={search} onChange={(event) => setSearch(event.currentTarget.value)} aria-label="Search licenses" />
+                  <TextInput leftSection={<Search size={15} />} placeholder="Search key" value={search} onChange={(event) => setSearch(event.currentTarget.value)} aria-label="Search licenses" />
                   <Select aria-label="Filter by status" value={statusFilter} onChange={setStatusFilter} data={[{ value: 'all', label: 'All status' }, { value: 'active', label: 'Active' }, { value: 'unactivated', label: 'Unactivated' }, { value: 'expired', label: 'Expired' }, { value: 'revoked', label: 'Revoked' }]} allowDeselect={false} />
                   <Select aria-label="Filter by plan" value={planFilter} onChange={setPlanFilter} data={[{ value: 'all', label: 'All plans' }, ...planOptions]} allowDeselect={false} />
                 </div>
@@ -558,7 +551,7 @@ function AdminConsole() {
               <div className="table-scroll">
                 <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="md" className="license-table">
                   <Table.Thead><Table.Tr>
-                    <Table.Th>HWID</Table.Th><Table.Th>KEY</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>STATUS</Table.Th>
+                    <Table.Th>DEVICES</Table.Th><Table.Th>KEY</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>STATUS</Table.Th>
                     <Table.Th>EXPIRES AT</Table.Th><Table.Th>REMAINING</Table.Th><Table.Th>ACTIVATED AT</Table.Th>
                     <Table.Th>LAST SEEN</Table.Th><Table.Th>ACTIONS</Table.Th>
                   </Table.Tr></Table.Thead>
@@ -578,9 +571,9 @@ function AdminConsole() {
             </> : <>
               <section className="active-device-summary" aria-label="Active devices by license duration">
                 <div className="active-device-total">
-                  <div className="active-device-kicker"><Monitor size={15} /> ACTIVE HWIDS</div>
-                  <strong>{activeByHwid.size}</strong>
-                  <span>Unique devices with a non-expired license</span>
+                  <div className="active-device-kicker"><Monitor size={15} /> ACTIVE DEVICE BINDINGS</div>
+                  <strong>{activeDeviceCount}</strong>
+                  <span>Active device bindings across non-expired licenses</span>
                 </div>
                 <div className="active-device-breakdown">
                   {activeDurationGroups.length ? activeDurationGroups.map((group) => (
@@ -594,27 +587,27 @@ function AdminConsole() {
 
               <Card className="table-panel" padding={0} radius="md" withBorder>
                 <div className="table-toolbar">
-                  <div><Text className="form-kicker">DEVICE INVENTORY</Text><Title order={2}>Active devices <span className="result-count">{deviceRows.length}</span></Title></div>
-                  <TextInput leftSection={<Search size={15} />} placeholder="Search HWID" value={deviceSearch} onChange={(event) => setDeviceSearch(event.currentTarget.value)} aria-label="Search active devices by HWID" />
+                  <div><Text className="form-kicker">DEVICE INVENTORY</Text><Title order={2}>Active license bindings <span className="result-count">{deviceRows.length}</span></Title></div>
+                  <TextInput leftSection={<Search size={15} />} placeholder="Search key" value={deviceSearch} onChange={(event) => setDeviceSearch(event.currentTarget.value)} aria-label="Search active device bindings by license key" />
                 </div>
                 <div className="table-scroll">
                   <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="md" className="device-table">
                     <Table.Thead><Table.Tr>
-                      <Table.Th>HWID</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>DURATION</Table.Th>
+                      <Table.Th>KEY</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>DURATION</Table.Th><Table.Th>DEVICES</Table.Th>
                       <Table.Th>STATUS</Table.Th><Table.Th>EXPIRES AT</Table.Th><Table.Th>REMAINING</Table.Th><Table.Th>LAST SEEN</Table.Th>
                     </Table.Tr></Table.Thead>
                     <Table.Tbody>
-                      {deviceRows.length ? deviceRows : <Table.Tr><Table.Td colSpan={7}>
+                      {deviceRows.length ? deviceRows : <Table.Tr><Table.Td colSpan={8}>
                         <div className="empty-state">
                           {loadingLicenses ? <FileClock size={23} /> : <Monitor size={23} />}
-                          <strong>{loadingLicenses ? 'Loading devices' : activeByHwid.size ? 'No matching devices' : 'No active devices'}</strong>
-                          <span>{activeByHwid.size ? 'Try another HWID search.' : 'Devices appear here after a valid license is activated.'}</span>
+                          <strong>{loadingLicenses ? 'Loading devices' : activeDeviceCount ? 'No matching devices' : 'No active devices'}</strong>
+                          <span>{activeDeviceCount ? 'Try another license key search.' : 'Devices appear here after a valid license is activated.'}</span>
                         </div>
                       </Table.Td></Table.Tr>}
                     </Table.Tbody>
                   </Table>
                 </div>
-                <div className="table-footer"><span><span className="table-live-dot" /> One row per active HWID</span><Button variant="subtle" size="compact-sm" leftSection={<RefreshCcw size={14} />} onClick={() => void loadLicenses()} loading={loadingLicenses}>Refresh</Button></div>
+                <div className="table-footer"><span><span className="table-live-dot" /> HWIDs are stored as server-side hashes</span><Button variant="subtle" size="compact-sm" leftSection={<RefreshCcw size={14} />} onClick={() => void loadLicenses()} loading={loadingLicenses}>Refresh</Button></div>
               </Card>
             </>}
 
@@ -665,7 +658,7 @@ function AdminConsole() {
             <NumberInput label="Duration" value={draft.duration_hours} onChange={(value) => setDraft({ ...draft, duration_hours: value })} min={1} max={876000} allowDecimal={false} suffix=" hours" required />
             <TextInput label="Expiry" type="datetime-local" value={draft.expires_at} onChange={(event) => setDraft({ ...draft, expires_at: event.currentTarget.value })} />
           </>}
-          <TextInput label="HWID" placeholder="Unbound" value={draft.hwid} onChange={(event) => setDraft({ ...draft, hwid: event.currentTarget.value })} />
+          <NumberInput label="Maximum devices (-1 for unlimited)" value={draft.max_hwid_count} onChange={(value) => setDraft({ ...draft, max_hwid_count: value })} min={-1} max={10000} allowDecimal={false} required />
           <Switch label="Revoked" checked={draft.revoked} onChange={(event) => setDraft({ ...draft, revoked: event.currentTarget.checked })} color="red" />
           {error && <Alert color="red" icon={<X size={16} />}>{error}</Alert>}
           <Button type="submit" loading={busy} leftSection={<Pencil size={15} />}>Save changes</Button>
@@ -683,13 +676,13 @@ function AdminConsole() {
         </Stack></form>}
       </Modal>
 
-      <Modal opened={Boolean(confirmAction)} onClose={() => setConfirmAction(null)} closeButtonProps={{ 'aria-label': 'Close dialog' }} title={confirmAction?.action === 'revoke' ? 'Revoke license?' : confirmAction?.action === 'lifetime' ? 'Set lifetime?' : 'Reset HWID?'} centered>
+      <Modal opened={Boolean(confirmAction)} onClose={() => setConfirmAction(null)} closeButtonProps={{ 'aria-label': 'Close dialog' }} title={confirmAction?.action === 'revoke' ? 'Revoke license?' : confirmAction?.action === 'lifetime' ? 'Set lifetime?' : 'Reset devices?'} centered>
         {confirmAction && <Stack gap="md">
           <Text size="sm">{confirmAction.action === 'revoke'
             ? 'The next validation request will reject this license.'
             : confirmAction.action === 'lifetime'
-              ? 'Expiry will be removed. Existing HWID and activation timestamps stay unchanged.'
-              : 'The device binding will be cleared. Trial expiry and activation will not be reset.'}</Text>
+              ? 'Expiry will be removed. Existing device mappings and activation timestamps stay unchanged.'
+              : 'All device mappings will be cleared. Trial expiry and activation will not be reset.'}</Text>
           <TextInput label="License key" value={confirmAction.license.key} readOnly />
           <Group justify="flex-end"><Button variant="default" onClick={() => setConfirmAction(null)}>Cancel</Button><Button color={confirmAction.action === 'revoke' ? 'red' : 'teal'} loading={busy} onClick={() => void runConfirmedAction()}>Confirm</Button></Group>
         </Stack>}

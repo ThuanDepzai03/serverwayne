@@ -1,4 +1,5 @@
 import { createHmac, createPrivateKey, randomBytes, sign, timingSafeEqual } from 'node:crypto';
+import { hashHwid, isValidHwid, normalizeHwid } from './hwid.js';
 
 export type ApiRequest = {
   method?: string;
@@ -69,14 +70,13 @@ function send(res: ApiResponse, status: number, body: Record<string, unknown>) {
 export function logApiFailure(req: ApiRequest, route: string, stage: string, error: unknown) {
   const requestId = req.headers['x-vercel-id'];
   const errorInfo = error instanceof Error
-    ? { name: error.name, message: error.message, stack: error.stack }
+    ? { name: error.name }
     : isRecord(error)
       ? {
           name: typeof error.name === 'string' ? error.name : undefined,
           code: typeof error.code === 'string' ? error.code : undefined,
-          message: typeof error.message === 'string' ? error.message : 'Unknown error',
         }
-      : { message: 'Unknown error' };
+      : { name: 'UnknownError' };
   const normalizedRequestId = Array.isArray(requestId) ? requestId[0] : requestId;
   console.error(JSON.stringify({
     event: 'license_api_failure',
@@ -96,9 +96,9 @@ function readCredentials(req: ApiRequest): { key: string; hwid: string } | null 
   const { key, hwid } = req.body;
   if (
     typeof key !== 'string' || key.length < 1 || key.length > 128 ||
-    typeof hwid !== 'string' || hwid.length < 1 || hwid.length > 256
+    typeof hwid !== 'string' || !isValidHwid(hwid)
   ) return null;
-  return { key, hwid };
+  return { key, hwid: normalizeHwid(hwid) };
 }
 
 function signLicense(row: LicenseRow, privateKeyPem: string) {
@@ -108,9 +108,9 @@ function signLicense(row: LicenseRow, privateKeyPem: string) {
   return { signedPayload, signature };
 }
 
-function withSignature(data: unknown, privateKeyPem: string): Record<string, unknown> | null {
+function withSignature(data: unknown, privateKeyPem: string, hwid: string): Record<string, unknown> | null {
   if (!isRecord(data) || data.valid !== true || !isRecord(data.license)) return null;
-  const license = data.license as unknown as LicenseRow;
+  const license = { ...data.license, hwid } as unknown as LicenseRow;
   const { signedPayload, signature } = signLicense(license, privateKeyPem);
   return {
     valid: true,
@@ -196,6 +196,10 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
       logApiFailure(req, '/api/activate', 'configuration', new Error('LICENSE_SIGNING_PRIVATE_KEY is missing'));
       return send(res, 500, { valid: false, error: 'internal_error' });
     }
+    if (!env.HWID_HASH_SECRET) {
+      logApiFailure(req, '/api/activate', 'configuration', new Error('HWID_HASH_SECRET is missing'));
+      return send(res, 500, { valid: false, error: 'internal_error' });
+    }
     const credentials = readCredentials(req);
     if (!credentials) return send(res, 400, { valid: false, error: 'invalid_request' });
 
@@ -206,13 +210,13 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
 
     const { data, error } = await client.rpc('activate_license', {
       p_key: credentials.key,
-      p_hwid: credentials.hwid,
+      p_hwid_hash: hashHwid(credentials.hwid, env.HWID_HASH_SECRET),
     });
     if (error) {
       logApiFailure(req, '/api/activate', 'activate_license RPC', error);
       return send(res, 500, { valid: false, error: 'internal_error' });
     }
-    const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY);
+    const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY, credentials.hwid);
     if (!signed) return send(res, 200, { valid: false });
     return send(res, 200, signed);
   };
@@ -223,18 +227,22 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
       logApiFailure(req, '/api/validate', 'configuration', new Error('LICENSE_SIGNING_PRIVATE_KEY is missing'));
       return send(res, 500, { valid: false, error: 'internal_error' });
     }
+    if (!env.HWID_HASH_SECRET) {
+      logApiFailure(req, '/api/validate', 'configuration', new Error('HWID_HASH_SECRET is missing'));
+      return send(res, 500, { valid: false, error: 'internal_error' });
+    }
     const credentials = readCredentials(req);
     if (!credentials) return send(res, 400, { valid: false, error: 'invalid_request' });
 
     const { data, error } = await client.rpc('validate_license', {
       p_key: credentials.key,
-      p_hwid: credentials.hwid,
+      p_hwid_hash: hashHwid(credentials.hwid, env.HWID_HASH_SECRET),
     });
     if (error) {
       logApiFailure(req, '/api/validate', 'validate_license RPC', error);
       return send(res, 500, { valid: false, error: 'internal_error' });
     }
-    const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY);
+    const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY, credentials.hwid);
     if (!signed) return send(res, 200, { valid: false });
     return send(res, 200, signed);
   };
@@ -381,7 +389,8 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
     const key = getRouteKey(req);
     if (!key || !isRecord(req.body) || !isManagedPlan(req.body.plan) ||
         typeof req.body.revoked !== 'boolean' ||
-        !(req.body.hwid === null || (typeof req.body.hwid === 'string' && req.body.hwid.length <= 256))) {
+        (!Number.isSafeInteger(req.body.max_hwid_count) || Number(req.body.max_hwid_count) < -1 ||
+          Number(req.body.max_hwid_count) > 10000)) {
       return send(res, 400, { error: 'invalid_request' });
     }
     const plan = req.body.plan;
@@ -405,7 +414,7 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
       p_duration_hours: durationHours,
       p_expires_at: expiresAt,
       p_revoked: req.body.revoked,
-      p_hwid: req.body.hwid,
+      p_max_hwid_count: Number(req.body.max_hwid_count),
     });
     if (error) return send(res, 500, { error: 'internal_error' });
     if (!data) return send(res, 404, { error: 'not_found' });

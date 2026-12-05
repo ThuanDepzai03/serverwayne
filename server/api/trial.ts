@@ -1,7 +1,8 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import type { ApiRequest, ApiResponse } from './_lib/license.js';
 import { logCustomerApiFailure } from './_lib/customer.js';
 import { getLicenseClient, getTrialRateLimiter } from './_lib/runtime.js';
+import { hashHwid, hashLegacyHwid, isValidHwid, normalizeHwid } from './_lib/hwid.js';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -19,15 +20,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return res.status(400).json({ ok: false, error: 'invalid_request' });
   }
 
-  const hwid = req.body.hwid.trim();
+  const rawHwid = typeof req.body.hwid === 'string' ? req.body.hwid.trim() : '';
+  const hwid = normalizeHwid(rawHwid);
   const secret = process.env.HWID_HASH_SECRET;
-  if (hwid.length < 8 || hwid.length > 256) {
+  if (!isValidHwid(hwid)) {
     return res.status(400).json({ ok: false, error: 'invalid_request' });
   }
   if (!secret) return res.status(503).json({ ok: false, error: 'trial_not_configured' });
 
   try {
-    const hwidHash = createHmac('sha256', secret).update(hwid).digest('hex');
+    const hwidHash = hashHwid(hwid, secret);
     const forwardedFor = req.headers['x-forwarded-for'];
     const ip = typeof forwardedFor === 'string' ? forwardedFor.split(',')[0].trim() : 'unknown';
     const limiter = getTrialRateLimiter();
@@ -44,8 +46,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     const client = getLicenseClient();
     const { data, error } = await client.rpc('create_or_get_trial', {
       p_key: randomBytes(24).toString('base64url'),
-      p_hwid: hwid,
       p_hwid_hash: hwidHash,
+      p_legacy_hwid_hash: hashLegacyHwid(rawHwid, secret),
     });
     if (error) {
       logCustomerApiFailure(req, '/api/trial', 'create_or_get_trial RPC', error);

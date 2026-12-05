@@ -1,4 +1,4 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync, verify } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createCustomerHandlers, type CustomerClient } from '../server/api/_lib/customer.js';
 import { createAdminLicenseHandlers, type ApiRequest, type ApiResponse } from '../server/api/_lib/license.js';
@@ -57,6 +57,9 @@ const paymentEnv = {
   PAYMENT_ACCOUNT_NAME: 'Wayne',
   PAYMENT_ACCOUNT_NUMBER: '1234567890',
 };
+const signingKeys = generateKeyPairSync('ed25519');
+const signingPrivateKey = signingKeys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+const licenseId = '123e4567-e89b-42d3-a456-426614174000';
 
 describe('customer portal API handlers', () => {
   it('requires an authenticated, verified account for dashboard data', async () => {
@@ -73,6 +76,110 @@ describe('customer portal API handlers', () => {
     await unverifiedHandlers.dashboard(request('GET', undefined, 'Bearer access-token'), unverifiedResponse.response);
     expect(unverifiedResponse.result.status).toBe(401);
     expect(unverified.rpc).not.toHaveBeenCalled();
+  });
+
+  it('masks license keys returned by the customer dashboard', async () => {
+    const fake = customerClient({
+      user: verifiedUser,
+      rpcData: {
+        licenses: [{ id: licenseId, key: 'secret-license-key-1234', plan: 'trial' }],
+        orders: [{ id: 'order-1', license_key: 'secret-order-key-5678' }],
+      },
+    });
+    const handlers = createCustomerHandlers({ client: fake.client, env: {} });
+    const { response, result } = responseHarness();
+
+    await handlers.dashboard(request('GET', undefined, 'Bearer access-token'), response);
+
+    expect(result.body?.licenses).toEqual([
+      expect.objectContaining({ license_id: licenseId, key: '****1234', key_masked: '****1234' }),
+    ]);
+    expect(result.body?.orders).toEqual([
+      expect.objectContaining({ license_key: '****5678' }),
+    ]);
+    expect(JSON.stringify(result.body)).not.toContain('secret-license-key-1234');
+    expect(JSON.stringify(result.body)).not.toContain('secret-order-key-5678');
+  });
+
+  it('masks the linked key and strips any legacy raw HWID', async () => {
+    const fake = customerClient({
+      user: verifiedUser,
+      rpcData: {
+        id: licenseId,
+        key: 'secret-license-key-12345',
+        hwid: 'legacy-raw-device-hwid',
+        plan: 'trial',
+      },
+    });
+    const handlers = createCustomerHandlers({ client: fake.client, env: {} });
+    const { response, result } = responseHarness();
+
+    await handlers.linkLicense(request('POST', { key: 'secret-license-key-12345' }, 'Bearer access-token'), response);
+
+    expect(result.body?.license).toMatchObject({
+      license_id: licenseId,
+      key: '****2345',
+      key_masked: '****2345',
+    });
+    expect(JSON.stringify(result.body)).not.toContain('secret-license-key-12345');
+    expect(JSON.stringify(result.body)).not.toContain('legacy-raw-device-hwid');
+  });
+
+  it('activates account-owned licenses using a server HMAC and returns a masked signed response', async () => {
+    const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+    const fake = customerClient({
+      user: verifiedUser,
+      rpcData: {
+        valid: true,
+        license: { id: licenseId, key: 'secret-license-key-1234', plan: 'trial', expires_at: expiresAt },
+      },
+    });
+    const secret = 'private-hwid-hash-secret';
+    const handlers = createCustomerHandlers({
+      client: fake.client,
+      env: { HWID_HASH_SECRET: secret, LICENSE_SIGNING_PRIVATE_KEY: signingPrivateKey },
+    });
+    const { response, result } = responseHarness();
+
+    await handlers.activateAccountLicense(request('POST', {
+      license_id: licenseId,
+      hwid: '  device-hwid  ',
+    }, 'Bearer access-token'), response);
+
+    expect(fake.rpc).toHaveBeenCalledWith('activate_account_license', {
+      p_user_id: verifiedUser.id,
+      p_license_id: licenseId,
+      p_hwid_hash: createHmac('sha256', secret).update('device-hwid').digest('hex'),
+    });
+    expect(result.body).toMatchObject({
+      valid: true,
+      license_id: licenseId,
+      key_masked: '****1234',
+      hwid: 'device-hwid',
+    });
+    expect(result.body?.key).toBeUndefined();
+    const payload = JSON.stringify([licenseId, 'device-hwid', 'trial', expiresAt]);
+    expect(result.body?.signed_payload).toBe(payload);
+    expect(verify(
+      null,
+      Buffer.from(payload, 'utf8'),
+      signingKeys.publicKey,
+      Buffer.from(String(result.body?.signature), 'base64'),
+    )).toBe(true);
+  });
+
+  it('rejects malformed account activation before calling the database', async () => {
+    const fake = customerClient({ user: verifiedUser });
+    const handlers = createCustomerHandlers({ client: fake.client, env: {} });
+    const { response, result } = responseHarness();
+
+    await handlers.activateAccountLicense(request('POST', {
+      license_id: licenseId,
+      hwid: 'short',
+    }, 'Bearer access-token'), response);
+
+    expect(result.status).toBe(400);
+    expect(fake.rpc).not.toHaveBeenCalled();
   });
 
   it('creates a bank-transfer order using the server-side plan and price mapping', async () => {
@@ -107,29 +214,23 @@ describe('customer portal API handlers', () => {
     expect(fake.rpc).not.toHaveBeenCalled();
   });
 
-  it('derives the claim HWID hash from the stored license and rejects duplicate claims', async () => {
+  it('claims a share reward by owned license ID and rejects duplicate claims', async () => {
     const fake = customerClient({
       user: verifiedUser,
-      license: { hwid: 'device-hwid' },
-      rpcError: { message: 'duplicate key violates unique constraint "share_claims_link_hwid_unique"' },
+      rpcError: { message: 'duplicate key violates unique constraint "share_claims_link_claimer_key_unique"' },
     });
-    const secret = 'private-hwid-hash-secret';
-    const handlers = createCustomerHandlers({
-      client: fake.client,
-      env: { HWID_HASH_SECRET: secret },
-    });
+    const handlers = createCustomerHandlers({ client: fake.client, env: {} });
     const { response, result } = responseHarness();
 
     await handlers.claimShareReward(request('POST', {
       code: 'a'.repeat(32),
-      license_key: 'trial-key',
+      license_id: licenseId,
     }, 'Bearer access-token'), response);
 
     expect(fake.rpc).toHaveBeenCalledWith('customer_claim_share_reward', {
       p_code: 'a'.repeat(32),
       p_user_id: verifiedUser.id,
-      p_license_key: 'trial-key',
-      p_hwid_hash: createHmac('sha256', secret).update('device-hwid').digest('hex'),
+      p_license_id: licenseId,
     });
     expect(result.status).toBe(409);
     expect(result.body).toEqual({ error: 'already_claimed' });
@@ -141,7 +242,7 @@ describe('customer portal API handlers', () => {
     const handlers = createCustomerHandlers({ client: fake.client, env: {}, rateLimiter: limiter });
     const { response, result } = responseHarness();
 
-    await handlers.createShareLink(request('POST', { license_key: 'trial-key' }, 'Bearer access-token'), response);
+    await handlers.createShareLink(request('POST', { license_id: licenseId }, 'Bearer access-token'), response);
 
     expect(result.status).toBe(429);
     expect(fake.rpc).not.toHaveBeenCalled();

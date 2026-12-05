@@ -12,4 +12,10 @@ export default tseslint.config(
       globals: { ...globals.node, ...globals.vitest },
     },
   },
+  {
+    files: ['**/*.mjs'],
+    languageOptions: {
+      globals: { ...globals.node },
+    },
+  },
 );
