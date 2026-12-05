@@ -35,7 +35,8 @@ button { cursor: pointer; }
   background: var(--forest);
 }
 .brand { display: flex; align-items: center; gap: 11px; color: inherit; text-decoration: none; }
-.brand-mark { display: grid; width: 34px; height: 34px; place-items: center; color: #193b35; background: #f0ad79; border-radius: 10px 10px 10px 3px; }
+.brand-mark { display: grid; width: 43px; height: 34px; flex: 0 0 auto; place-items: center; overflow: hidden; background: #000; border-radius: 6px; }
+.brand-mark img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.4); }
 .brand-name { font-size: 15px; font-weight: 700; letter-spacing: 0; }
 .brand-name span { color: #9eb9af; font-weight: 400; }
 .sidebar-nav { display: grid; gap: 4px; margin-top: 54px; }
@@ -76,6 +77,8 @@ button { cursor: pointer; }
 .form-kicker { margin-bottom: 5px; color: #7a8a84; font-size: 9px; font-weight: 700; letter-spacing: 1.1px; }
 .panel-heading h2, .login-panel h2 { color: var(--ink); font-family: 'DM Sans', sans-serif; font-size: 18px; font-weight: 600; letter-spacing: 0; }
 .panel-icon { display: grid; width: 39px; height: 39px; place-items: center; color: #1c7766; background: #e6f2ec; border-radius: 11px; }
+.panel-logo { width: 48px; height: 40px; padding: 0; overflow: hidden; background: #000; border-radius: 8px; }
+.panel-logo img { display: block; width: 100%; height: 100%; object-fit: cover; transform: scale(1.4); }
 .panel-icon-coral { color: #c76a4f; background: #fff0e8; }
 .field-label { margin-bottom: 8px; color: #445953; font-size: 12px; font-weight: 600; }
 .plan-switch { padding: 4px; background: #f0f4f1; }
@@ -210,7 +213,8 @@ button { cursor: pointer; }
   body { min-width: 320px; }
   .console-shell { display: block; }
   .sidebar { position: static; width: auto; height: auto; min-height: 62px; flex-direction: column; align-items: stretch; gap: 9px; padding: 10px 12px; }
-  .brand-mark { width: 31px; height: 31px; }
+  .brand-mark { width: 39px; height: 31px; }
+  .brand-mark img { width: 100%; height: 100%; }
   .sidebar-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-top: 0; }
   .side-section-label, .sidebar-bottom { display: none; }
   .side-link { height: 38px; justify-content: center; gap: 7px; padding: 0 8px; font-size: 11px; }

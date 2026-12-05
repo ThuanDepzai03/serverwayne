@@ -468,7 +468,7 @@ export default function App() {
     <div className="console-shell">
       <aside className="sidebar">
         <a className="brand" href="/" aria-label="License Studio home">
-          <span className="brand-mark"><KeyRound size={19} strokeWidth={2.2} /></span>
+          <span className="brand-mark"><img src="/wayne-purple-ribbon-logo.png" alt="" /></span>
           <span className="brand-name">license<span>studio</span></span>
         </a>
         <nav className="sidebar-nav" aria-label="Workspace">
@@ -507,7 +507,7 @@ export default function App() {
               <div className="login-promise"><ShieldCheck size={17} /><span>Encrypted session · 8 hour access</span></div>
             </div>
             <Card className="login-panel" padding="xl" radius="md" withBorder>
-              <div className="panel-icon"><KeyRound size={20} /></div>
+              <div className="panel-icon panel-logo"><img src="/wayne-purple-ribbon-logo.png" alt="" /></div>
               <Text className="form-kicker">ADMIN ACCESS</Text>
               <Title order={2}>Sign in to continue</Title>
               <Text className="panel-description">Use your server admin secret to start a private session.</Text>
