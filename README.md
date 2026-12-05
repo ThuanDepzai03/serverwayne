@@ -6,11 +6,11 @@ TypeScript API routes for Vercel with Supabase PostgreSQL storage. All database 
 
 1. Install dependencies with `npm install`.
 2. Copy `.env.example` to `.env.local` and configure the values. Set `LICENSE_SIGNING_PRIVATE_KEY`, `ADMIN_SECRET`, and `HWID_HASH_SECRET` to cryptographically secure values; do not commit actual secrets. Set the public `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` for browser auth. Configure bank name, account name, and account number before enabling orders.
-3. Enable email confirmation in Supabase Auth and add the site's `/dashboard` and `/reset-password` URLs to the allowed redirect URLs.
+3. Enable email confirmation in Supabase Auth. Add `http://localhost:3000/**` and the deployed site's `https://<your-domain>/**` to the allowed redirect URLs; set the Supabase Site URL to the deployed site, not localhost.
 4. Apply the migrations in order: `20261205000000_create_licenses.sql`, `20261205010000_license_management.sql`, `20261205020000_rebuild_license_rpcs.sql`, then `20261205030000_customer_portal.sql`.
 5. Configure the same variables in Vercel Project Settings before deploying. This project has not been deployed.
 
-Run the public welcome page at `/`, user registration/login at `/register` and `/login`, the user dashboard at `/dashboard`, and the admin console at `/admin` locally with `npm run dev`. Admins review bank-transfer orders at `/admin/orders`. All pages share the same origin. Use Vercel's local function runtime with the environment configured to exercise API routes end to end. Build the static UI with `npm run build`.
+Run the public welcome page at `/`, user registration/login at `/register` and `/login`, the user dashboard at `/dashboard`, and the admin console at `/admin` locally with `npm run dev` (Vite listens on `http://localhost:3000`). Admins review bank-transfer orders at `/admin/orders`. All pages share the same origin. Use Vercel's local function runtime with the environment configured to exercise API routes end to end. Build the static UI with `npm run build`.
 
 All `/api/*` endpoints share a single Vercel catch-all function so the deployment stays within the Hobby plan function limit. Route implementations live under `server/api/`; the deployment entry point is `api/[...path].ts`.
 
