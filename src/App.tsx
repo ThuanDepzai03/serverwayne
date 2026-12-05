@@ -36,6 +36,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
+import WelcomePage from './WelcomePage';
 
 type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'lifetime';
 type Status = 'active' | 'expired' | 'revoked' | 'unactivated';
@@ -164,7 +165,7 @@ function routeForKey(key: string) {
   return `/api/admin/licenses/${encodeURIComponent(key)}`;
 }
 
-export default function App() {
+function AdminConsole() {
   const [authenticated, setAuthenticated] = useState(false);
   const [checkingSession, setCheckingSession] = useState(true);
   const [secret, setSecret] = useState('');
@@ -467,9 +468,9 @@ export default function App() {
   return (
     <div className="console-shell">
       <aside className="sidebar">
-        <a className="brand" href="/" aria-label="License Studio home">
+        <a className="brand" href="/" aria-label="Wayne External home">
           <span className="brand-mark"><img src="/wayne-purple-ribbon-logo.png" alt="" /></span>
-          <span className="brand-name">license<span>studio</span></span>
+          <span className="brand-name">wayne<span> external</span></span>
         </a>
         <nav className="sidebar-nav" aria-label="Workspace">
           <div className="side-section-label">WORKSPACE</div>
@@ -701,4 +702,11 @@ export default function App() {
       </Modal>
     </div>
   );
+}
+
+export default function App() {
+  const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  return path === '/admin' || path.startsWith('/admin/')
+    ? <AdminConsole />
+    : <WelcomePage />;
 }

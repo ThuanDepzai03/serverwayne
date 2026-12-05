@@ -9,7 +9,7 @@ TypeScript API routes for Vercel with Supabase PostgreSQL storage. All database 
 3. Apply the migrations in order: `20261205000000_create_licenses.sql`, `20261205010000_license_management.sql`, then `20261205020000_rebuild_license_rpcs.sql`.
 4. Configure the same variables in Vercel Project Settings before deploying. This project has not been deployed.
 
-Run the admin UI locally with `npm run dev`. The Vite page uses the same-origin `/api/admin/*` routes; use Vercel's local function runtime with the environment configured to exercise the API end to end. Build the static UI with `npm run build`.
+Run the public welcome page at `/` and the admin console at `/admin` locally with `npm run dev`. Both pages share the same origin; the admin API remains protected by its server-checked session. Use Vercel's local function runtime with the environment configured to exercise the API end to end. Build the static UI with `npm run build`.
 
 `SUPABASE_SERVICE_ROLE_KEY` must only be configured in server environments. RLS is enabled, and there are no client-facing policies. The migrations grant RPC execution and table access only to `service_role`; admin database operations run through server-side handlers.
 
