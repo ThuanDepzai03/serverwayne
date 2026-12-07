@@ -1,6 +1,7 @@
 import { createHash, createHmac, generateKeyPairSync, verify } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { createCustomerHandlers, type CustomerClient } from '../server/api/_lib/customer.js';
+import { decryptHwid } from '../server/api/_lib/hwid.js';
 import { createAdminLicenseHandlers, type ApiRequest, type ApiResponse } from '../server/api/_lib/license.js';
 import type { LicenseClient } from '../server/api/_lib/license.js';
 
@@ -29,7 +30,11 @@ function customerClient(options: {
   rpcError?: unknown;
   license?: Record<string, unknown> | null;
 }) {
-  const rpc = vi.fn().mockResolvedValue({ data: options.rpcData ?? {}, error: options.rpcError ?? null });
+  const rpc = vi.fn().mockImplementation(async (name: string) => (
+    name === 'admin_capture_hwid_value'
+      ? { data: { ok: true }, error: null }
+      : { data: options.rpcData ?? {}, error: options.rpcError ?? null }
+  ));
   const maybeSingle = vi.fn().mockResolvedValue({ data: options.license ?? null, error: null });
   const eq = vi.fn().mockReturnThis();
   const select = vi.fn().mockReturnValue({ eq });
@@ -157,6 +162,9 @@ describe('customer portal API handlers', () => {
       p_hwid_hash: createHmac('sha256', secret).update('device-hwid').digest('hex'),
       p_client_protocol: 2,
     });
+    const captureArgs = fake.rpc.mock.calls.find(([name]) => name === 'admin_capture_hwid_value')?.[1];
+    expect(typeof captureArgs?.p_hwid_encrypted).toBe('string');
+    expect(decryptHwid(String(captureArgs?.p_hwid_encrypted), secret)).toBe('device-hwid');
     expect(result.body).toMatchObject({
       valid: true,
       license_id: licenseId,
@@ -243,6 +251,8 @@ describe('customer portal API handlers', () => {
       p_hwid_hash: createHmac('sha256', secret).update('device-hwid').digest('hex'),
       p_client_protocol: 2,
     });
+    const captureArgs = fake.rpc.mock.calls.find(([name]) => name === 'admin_capture_hwid_value')?.[1];
+    expect(decryptHwid(String(captureArgs?.p_hwid_encrypted), secret)).toBe('device-hwid');
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({
       valid: true,
@@ -290,6 +300,8 @@ describe('customer portal API handlers', () => {
       p_hwid_hash: createHmac('sha256', secret).update('device-hwid').digest('hex'),
       p_client_protocol: 2,
     });
+    const captureArgs = fake.rpc.mock.calls.find(([name]) => name === 'admin_capture_hwid_value')?.[1];
+    expect(decryptHwid(String(captureArgs?.p_hwid_encrypted), secret)).toBe('device-hwid');
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({
       valid: true,

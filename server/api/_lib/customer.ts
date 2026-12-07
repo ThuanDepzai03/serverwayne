@@ -1,6 +1,6 @@
 import { createHash, createPrivateKey, randomBytes, sign } from 'node:crypto';
 import { readClientProtocol, type ApiRequest, type ApiResponse } from './license.js';
-import { hashHwid, isValidHwid, maskLicenseKey, normalizeHwid } from './hwid.js';
+import { encryptHwid, hashHwid, isValidHwid, maskLicenseKey, normalizeHwid } from './hwid.js';
 
 type CustomerUser = { id: string; email?: string | null; email_confirmed_at?: string | null };
 type LicenseLookup = {
@@ -169,6 +169,30 @@ async function authenticatedUser(req: ApiRequest, client: CustomerClient): Promi
 
 function isRateLimited(req: ApiRequest, limiter?: RateLimiter) {
   return limiter ? limiter.limit(requestIdentifier(req)) : Promise.resolve({ success: true });
+}
+
+async function captureHwidValue(
+  client: CustomerClient,
+  req: ApiRequest,
+  route: string,
+  licenseId: string,
+  hwid: string,
+  secret: string,
+): Promise<boolean> {
+  const { data, error } = await client.rpc('admin_capture_hwid_value', {
+    p_license_id: licenseId,
+    p_hwid_hash: hashHwid(hwid, secret),
+    p_hwid_encrypted: encryptHwid(hwid, secret),
+  });
+  if (error) {
+    logCustomerApiFailure(req, route, 'admin_capture_hwid_value RPC', error);
+    return false;
+  }
+  if (!record(data) || data.ok !== true) {
+    logCustomerApiFailure(req, route, 'admin_capture_hwid_value RPC', new Error('HWID binding was not found'));
+    return false;
+  }
+  return true;
 }
 
 function mappedShareError(error: unknown): { status: number; code: string } {
@@ -404,6 +428,16 @@ export function createCustomerHandlers({
       if (!record(data) || data.valid !== true || !record(data.license)) {
         return send(res, 200, { valid: false });
       }
+      if (typeof data.license.id === 'string') {
+        await captureHwidValue(
+          client,
+          req,
+          `/api/user/licenses/${rpcName === 'activate_account_license' ? 'activate' : 'validate'}`,
+          data.license.id,
+          hwid,
+          env.HWID_HASH_SECRET,
+        );
+      }
 
       const signed = signAccountLicense(data.license, hwid, env.LICENSE_SIGNING_PRIVATE_KEY);
       return signed
@@ -499,6 +533,16 @@ export function createCustomerHandlers({
       if (reason === 'license_inactive') return send(res, 409, { valid: false, error: 'license_inactive' });
       return send(res, 410, { valid: false, error: 'activation_code_unavailable' });
     }
+    if (typeof data.license.id === 'string') {
+      await captureHwidValue(
+        client,
+        req,
+        '/api/user/licenses/desktop-exchange',
+        data.license.id,
+        hwid,
+        env.HWID_HASH_SECRET,
+      );
+    }
 
     const signed = signAccountLicense(data.license, hwid, env.LICENSE_SIGNING_PRIVATE_KEY);
     return signed
@@ -548,6 +592,16 @@ export function createCustomerHandlers({
     }
     if (!record(data) || data.valid !== true || !record(data.license)) {
       return send(res, 200, { valid: false });
+    }
+    if (typeof data.license.id === 'string') {
+      await captureHwidValue(
+        client,
+        req,
+        '/api/user/licenses/desktop-validate',
+        data.license.id,
+        hwid,
+        env.HWID_HASH_SECRET,
+      );
     }
 
     const signed = signAccountLicense(data.license, hwid, env.LICENSE_SIGNING_PRIVATE_KEY);

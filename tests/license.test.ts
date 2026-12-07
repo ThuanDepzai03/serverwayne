@@ -9,6 +9,7 @@ import {
   type ApiResponse,
   type LicenseClient,
 } from '../server/api/_lib/license.js';
+import { decryptHwid, encryptHwid } from '../server/api/_lib/hwid.js';
 
 const signingKeys = generateKeyPairSync('ed25519');
 const signingPrivateKey = signingKeys.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
@@ -31,12 +32,17 @@ function request(method: string, body: unknown, headers: Record<string, string> 
 
 function clientWithRpc(data: unknown, error: unknown = null): LicenseClient {
   return {
-    rpc: vi.fn().mockResolvedValue({ data, error }),
+    rpc: vi.fn().mockImplementation(async (name: string) => (
+      name === 'admin_capture_hwid_value'
+        ? { data: { ok: true }, error: null }
+        : { data, error }
+    )),
     from: vi.fn(),
   } as unknown as LicenseClient;
 }
 
 const activeTrial = {
+  id: '123e4567-e89b-42d3-a456-426614174000',
   key: 'trial-key',
   hwid: 'device-a',
   plan: 'trial' as const,
@@ -146,11 +152,16 @@ describe('license API handlers', () => {
       client_protocol: 2,
     }), response);
 
-    expect(client.rpc).toHaveBeenCalledOnce();
-    expect(client.rpc).toHaveBeenCalledWith('validate_license', {
+    expect(client.rpc).toHaveBeenCalledTimes(2);
+    expect(client.rpc).toHaveBeenNthCalledWith(1, 'validate_license', {
       p_key: 'trial-key',
       p_hwid_hash: createHmac('sha256', 'private-hash-secret').update('device-a').digest('hex'),
       p_client_protocol: 2,
+    });
+    expect(client.rpc).toHaveBeenNthCalledWith(2, 'admin_capture_hwid_value', {
+      p_license_id: activeTrial.id,
+      p_hwid_hash: createHmac('sha256', 'private-hash-secret').update('device-a').digest('hex'),
+      p_hwid_encrypted: expect.any(String),
     });
     expect(result.body).toMatchObject({ valid: true, key: 'trial-key', hwid: 'device-a' });
   });
@@ -332,6 +343,7 @@ describe('license API handlers', () => {
   it('protects the HWID inventory and returns license/account bindings to admins', async () => {
     const binding = {
       hwid_fingerprint: '0123456789abcdef',
+      hwid_encrypted: encryptHwid('device-a', 'private-hwid-secret'),
       keys_on_hwid: 2,
       key: 'license-key',
       plan: 'day',
@@ -341,7 +353,10 @@ describe('license API handlers', () => {
       account_user_id: 'user-id',
     };
     const client = clientWithRpc([binding]);
-    const handlers = createAdminLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });
+    const handlers = createAdminLicenseHandlers({
+      client,
+      env: { ADMIN_SECRET: 'private-admin-secret', HWID_HASH_SECRET: 'private-hwid-secret' },
+    });
     const denied = responseHarness();
     await handlers.listHwidBindings(request('GET', undefined), denied.response);
     expect(denied.result.status).toBe(401);
@@ -352,7 +367,26 @@ describe('license API handlers', () => {
       authorization: 'Bearer private-admin-secret',
     }), allowed.response);
     expect(client.rpc).toHaveBeenCalledWith('admin_list_hwid_bindings', {});
-    expect(allowed.result.body?.bindings).toEqual([binding]);
+    expect(allowed.result.body?.bindings).toEqual([{
+      hwid_fingerprint: binding.hwid_fingerprint,
+      hwid_value: 'device-a',
+      keys_on_hwid: binding.keys_on_hwid,
+      key: binding.key,
+      plan: binding.plan,
+      duration_hours: binding.duration_hours,
+      last_seen_at: binding.last_seen_at,
+      account_email: binding.account_email,
+      account_user_id: binding.account_user_id,
+    }]);
+    expect(JSON.stringify(allowed.result.body)).not.toContain('hwid_encrypted');
+  });
+
+  it('encrypts raw HWIDs with authenticated encryption and rejects tampering', () => {
+    const encrypted = encryptHwid('  device-a  ', 'private-hwid-secret');
+    expect(decryptHwid(encrypted, 'private-hwid-secret')).toBe('device-a');
+    const [version, iv, tag, data] = encrypted.split('.');
+    const tamperedTag = `${tag[0] === 'A' ? 'B' : 'A'}${tag.slice(1)}`;
+    expect(() => decryptHwid([version, iv, tamperedTag, data].join('.'), 'private-hwid-secret')).toThrow();
   });
 
   it('creates a duration plan through the audited admin RPC', async () => {

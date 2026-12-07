@@ -62,6 +62,7 @@ type License = {
 };
 type DeviceBinding = {
   hwid_fingerprint: string;
+  hwid_value?: string | null;
   keys_on_hwid: number;
   key: string;
   plan: Plan;
@@ -415,6 +416,16 @@ function AdminConsole() {
     }
   }
 
+  async function copyHwid(value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setError('');
+      setNotice('HWID copied.');
+    } catch {
+      setError('Clipboard access is unavailable. Select and copy the HWID manually.');
+    }
+  }
+
   const visibleLicenses = licenses.filter((license) => {
     const needle = search.trim().toLowerCase();
     const matchesText = !needle || license.key.toLowerCase().includes(needle);
@@ -468,13 +479,24 @@ function AdminConsole() {
   const deviceRows = deviceBindings
     .filter((binding) => [
       binding.hwid_fingerprint,
+      binding.hwid_value ?? '',
       binding.key,
       binding.account_email ?? '',
       binding.account_user_id ?? '',
     ].some((value) => value.toLowerCase().includes(deviceSearch.trim().toLowerCase())))
-    .map((binding) => (
+    .map((binding) => {
+      const hwid = binding.hwid_value;
+      return (
       <Table.Tr key={`${binding.hwid_fingerprint}:${binding.key}`}>
-        <Table.Td><code className="table-key">{binding.hwid_fingerprint}</code></Table.Td>
+        <Table.Td>
+          <Group gap="xs" wrap="nowrap">
+            <div>
+              <code className="table-key">{hwid ?? 'Not captured'}</code>
+              <small className="device-account-id">Fingerprint: {binding.hwid_fingerprint}</small>
+            </div>
+            {hwid && <Tooltip label="Copy raw HWID"><ActionIcon variant="subtle" color="gray" aria-label="Copy raw HWID" onClick={() => void copyHwid(hwid)}><Copy size={14} /></ActionIcon></Tooltip>}
+          </Group>
+        </Table.Td>
         <Table.Td>{binding.keys_on_hwid}</Table.Td>
         <Table.Td><code className="table-key">{binding.key}</code></Table.Td>
         <Table.Td>
@@ -484,7 +506,8 @@ function AdminConsole() {
         <Table.Td><span className={`plan-tag plan-${binding.plan}`}>{planLabel(binding.plan)}</span></Table.Td>
         <Table.Td className="date-cell">{formatDate(binding.last_seen_at)}</Table.Td>
       </Table.Tr>
-    ));
+      );
+    });
 
   return (
     <div className="console-shell">
@@ -619,7 +642,7 @@ function AdminConsole() {
                 <div className="table-scroll">
                   <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="md" className="device-table">
                     <Table.Thead><Table.Tr>
-                      <Table.Th>HWID FINGERPRINT</Table.Th><Table.Th>KEYS ON DEVICE</Table.Th><Table.Th>KEY</Table.Th>
+                      <Table.Th>RAW HWID / FINGERPRINT</Table.Th><Table.Th>KEYS ON DEVICE</Table.Th><Table.Th>KEY</Table.Th>
                       <Table.Th>ACCOUNT</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>LAST SEEN</Table.Th>
                     </Table.Tr></Table.Thead>
                     <Table.Tbody>
@@ -633,7 +656,7 @@ function AdminConsole() {
                     </Table.Tbody>
                   </Table>
                 </div>
-                <div className="table-footer"><span><span className="table-live-dot" /> Fingerprints are stable, one-way IDs; last seen does not mean currently online</span><Button variant="subtle" size="compact-sm" leftSection={<RefreshCcw size={14} />} onClick={() => void loadLicenses()} loading={loadingLicenses}>Refresh</Button></div>
+                <div className="table-footer"><span><span className="table-live-dot" /> Raw HWIDs are encrypted at rest; older hash-only devices show “Not captured” until Wayne validates again.</span><Button variant="subtle" size="compact-sm" leftSection={<RefreshCcw size={14} />} onClick={() => void loadLicenses()} loading={loadingLicenses}>Refresh</Button></div>
               </Card>
             </>}
 

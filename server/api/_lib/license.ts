@@ -1,5 +1,5 @@
 import { createHmac, createPrivateKey, createPublicKey, randomBytes, sign, timingSafeEqual } from 'node:crypto';
-import { hashHwid, isValidHwid, normalizeHwid } from './hwid.js';
+import { decryptHwid, encryptHwid, hashHwid, isValidHwid, normalizeHwid } from './hwid.js';
 
 export type ApiRequest = {
   method?: string;
@@ -130,6 +130,34 @@ function withSignature(data: unknown, privateKeyPem: string, hwid: string): Reco
     signed_payload: signedPayload,
     signature,
   };
+}
+
+async function captureHwidValue(
+  client: LicenseClient,
+  req: ApiRequest,
+  route: string,
+  data: unknown,
+  hwid: string,
+  secret: string,
+): Promise<boolean> {
+  if (!isRecord(data) || !isRecord(data.license) || typeof data.license.id !== 'string') {
+    logApiFailure(req, route, 'HWID binding identity', new Error('License ID is missing'));
+    return false;
+  }
+  const { data: result, error } = await client.rpc('admin_capture_hwid_value', {
+    p_license_id: data.license.id,
+    p_hwid_hash: hashHwid(hwid, secret),
+    p_hwid_encrypted: encryptHwid(hwid, secret),
+  });
+  if (error) {
+    logApiFailure(req, route, 'admin_capture_hwid_value RPC', error);
+    return false;
+  }
+  if (!isRecord(result) || result.ok !== true) {
+    logApiFailure(req, route, 'admin_capture_hwid_value RPC', new Error('HWID binding was not found'));
+    return false;
+  }
+  return true;
 }
 
 function validAdminSecret(req: ApiRequest, expected: string | undefined): boolean {
@@ -276,6 +304,7 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
     }
     const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY, credentials.hwid);
     if (!signed) return send(res, 200, { valid: false });
+    await captureHwidValue(client, req, '/api/activate', data, credentials.hwid, env.HWID_HASH_SECRET);
     return send(res, 200, signed);
   };
 
@@ -306,6 +335,7 @@ export function createLicenseHandlers({ client, env, rateLimiter }: HandlerOptio
     }
     const signed = withSignature(data, env.LICENSE_SIGNING_PRIVATE_KEY, credentials.hwid);
     if (!signed) return send(res, 200, { valid: false });
+    await captureHwidValue(client, req, '/api/validate', data, credentials.hwid, env.HWID_HASH_SECRET);
     return send(res, 200, signed);
   };
 
@@ -428,7 +458,26 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
       logApiFailure(req, '/api/admin/devices', 'admin_list_hwid_bindings RPC', error);
       return send(res, 500, { error: 'internal_error' });
     }
-    return send(res, 200, { bindings: data ?? [] });
+    const hwidHashSecret = env.HWID_HASH_SECRET;
+    if (!hwidHashSecret) {
+      logApiFailure(req, '/api/admin/devices', 'configuration', new Error('HWID_HASH_SECRET is missing'));
+      return send(res, 500, { error: 'internal_error' });
+    }
+    try {
+      const bindings = Array.isArray(data) ? data.map((binding) => {
+        if (!isRecord(binding)) return binding;
+        const { hwid_encrypted: encrypted, ...safeBinding } = binding;
+        return {
+          ...safeBinding,
+          hwid_value: typeof encrypted === 'string' ? decryptHwid(encrypted, hwidHashSecret) : null,
+        };
+      }) : [];
+      res.setHeader('Cache-Control', 'no-store');
+      return send(res, 200, { bindings });
+    } catch (error) {
+      logApiFailure(req, '/api/admin/devices', 'HWID decryption', error);
+      return send(res, 500, { error: 'internal_error' });
+    }
   };
 
   const create = async (req: ApiRequest, res: ApiResponse) => {
