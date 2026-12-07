@@ -30,6 +30,7 @@ import {
   KeyRound,
   LogOut,
   Monitor,
+  Package,
   Pencil,
   Plus,
   RefreshCcw,
@@ -42,6 +43,7 @@ import WelcomePage from './WelcomePage';
 import UserPortal from './UserPortal';
 import AdminOrdersPage from './AdminOrdersPage';
 import AdminTournamentPage from './AdminTournamentPage';
+import AdminDllsPage from './AdminDllsPage';
 import TournamentPage from './TournamentPage';
 
 type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'year' | 'lifetime';
@@ -193,7 +195,7 @@ function AdminConsole() {
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [deviceSearch, setDeviceSearch] = useState('');
-  const [activeSection, setActiveSection] = useState<'licenses' | 'devices'>('licenses');
+  const [activeSection, setActiveSection] = useState<'licenses' | 'devices' | 'dlls'>('licenses');
   const [statusFilter, setStatusFilter] = useState<string | null>('all');
   const [planFilter, setPlanFilter] = useState<string | null>('all');
   const [now, setNow] = useState(performance.now());
@@ -524,6 +526,9 @@ function AdminConsole() {
           <button type="button" className={`side-link${activeSection === 'devices' ? ' is-active' : ''}`} onClick={() => setActiveSection('devices')} aria-current={activeSection === 'devices' ? 'page' : undefined}>
             <Monitor size={17} /><span>Devices</span>{activeSection === 'devices' && <span className="active-indicator" />}
           </button>
+          <button type="button" className={`side-link${activeSection === 'dlls' ? ' is-active' : ''}`} onClick={() => setActiveSection('dlls')} aria-current={activeSection === 'dlls' ? 'page' : undefined}>
+            <Package size={17} /><span>DLL library</span>{activeSection === 'dlls' && <span className="active-indicator" />}
+          </button>
           <a className="side-link" href="/admin/orders"><CreditCard size={17} /><span>Purchase orders</span></a>
           <a className="side-link" href="/admin/tournament"><Trophy size={17} /><span>Tournament prizes</span></a>
         </nav>
@@ -536,7 +541,7 @@ function AdminConsole() {
 
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeSection === 'devices' ? 'Devices' : 'License keys'}</strong></div>
+          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeSection === 'devices' ? 'Devices' : activeSection === 'dlls' ? 'DLL library' : 'License keys'}</strong></div>
           <div className="topbar-right">
             <div className="connection-state"><span className="status-dot" /> Secure console</div>
             {authenticated && <Button variant="subtle" color="gray" size="compact-sm" leftSection={<LogOut size={15} />} onClick={signOut} disabled={busy} className="signout-button">Sign out</Button>}
@@ -568,6 +573,7 @@ function AdminConsole() {
           </section>
         ) : (
           <section className="management-view">
+            {activeSection === 'dlls' ? <AdminDllsPage /> : <>
             <div className="page-heading">
               <div>
                 <div className="eyebrow"><span className="eyebrow-line" /> {activeSection === 'devices' ? 'DEVICE OPERATIONS' : 'LICENSE OPERATIONS'}</div>
@@ -661,6 +667,7 @@ function AdminConsole() {
             </>}
 
             {createdKey && <div className="created-banner"><span className="success-mark"><Check size={16} /></span><div><strong>New key created</strong><small>Copy it now; the full key is shown only in this session.</small></div><code>{createdKey}</code><Button variant="light" color="teal" size="compact-sm" leftSection={copied ? <Check size={14} /> : <Copy size={14} />} onClick={() => void copyCreatedKey()}>{copied ? 'Copied' : 'Copy key'}</Button><ActionIcon variant="subtle" color="gray" aria-label="Dismiss created key" onClick={() => setCreatedKey('')}><X size={15} /></ActionIcon></div>}
+            </>}
           </section>
         )}
       </main>
