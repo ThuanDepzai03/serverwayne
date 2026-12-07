@@ -84,6 +84,9 @@ function errorText(error: unknown) {
 
 function publishErrorText(error: unknown, stage: string) {
   const code = error instanceof Error ? error.message : '';
+  const uploadDetails = code.startsWith('upload_failed:')
+    ? code.slice('upload_failed:'.length).replace(/[\r\n]/g, ' ').slice(0, 180)
+    : '';
   const reason = code === 'unauthorized'
     ? 'Your admin session ended; sign in again.'
     : code === 'invalid_request'
@@ -92,8 +95,8 @@ function publishErrorText(error: unknown, stage: string) {
         ? 'The server returned an invalid upload response.'
         : code === 'storage_unavailable'
           ? 'Supabase could not create the signed upload URL; check the fps-app bucket and service-role configuration.'
-          : code === 'upload_failed'
-            ? 'Supabase rejected the executable upload; check bucket size limits and storage settings.'
+          : code === 'upload_failed' || uploadDetails
+            ? `Supabase rejected the executable upload${uploadDetails ? ` (${uploadDetails})` : ''}; check the fps-app bucket settings.`
             : code === 'internal_error'
               ? 'The server encountered an internal error; check the Vercel function logs for this request.'
               : 'An unexpected network or processing error occurred.';
@@ -188,7 +191,11 @@ export default function AdminFpsPage() {
         file,
         { contentType: 'application/octet-stream', cacheControl: '3600', upsert: false },
       );
-      if (uploaded.error) throw new Error('upload_failed');
+      if (uploaded.error) {
+        const status = uploaded.error.statusCode ?? String(uploaded.error.status ?? 'unknown');
+        const message = uploaded.error.message.replace(/[\r\n]/g, ' ').slice(0, 140);
+        throw new Error(`upload_failed:${status}: ${message}`);
+      }
 
       stage = 'release finalization';
       await requestJson(`/api/admin/fps/${encodeURIComponent(release.id)}`, {
