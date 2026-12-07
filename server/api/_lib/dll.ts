@@ -243,7 +243,7 @@ export function createDllAdminHandlers({ client, storage, env }: HandlerOptions)
   return { list, create, update, finalize, remove };
 }
 
-export function createDllClientHandlers({ client, storage, rateLimiter }: ClientHandlerOptions) {
+export function createDllClientHandlers({ client, storage, env, rateLimiter }: ClientHandlerOptions) {
   const list = async (req: ApiRequest, res: ApiResponse) => {
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST');
@@ -259,10 +259,15 @@ export function createDllClientHandlers({ client, storage, rateLimiter }: Client
       if (!limit.success) return send(res, 429, { valid: false, error: 'rate_limited' });
     }
 
+    const hwidSecret = env.HWID_HASH_SECRET;
+    if (credentials.kind === 'account' && !hwidSecret) {
+      return send(res, 503, { valid: false, error: 'account_not_configured' });
+    }
+
     const { data, error } = credentials.kind === 'account'
       ? await client.rpc('client_list_dlls_for_license', {
           p_license_id: credentials.licenseId,
-          p_hwid_hash: hashHwid(credentials.hwid, env.HWID_HASH_SECRET),
+          p_hwid_hash: hashHwid(credentials.hwid, hwidSecret as string),
           p_client_protocol: readClientProtocol(req),
         })
       : await client.rpc('client_list_dlls', {
@@ -297,10 +302,15 @@ export function createDllClientHandlers({ client, storage, rateLimiter }: Client
     const id = isRecord(req.body) && typeof req.body.id === 'string' ? req.body.id : null;
     if (!credentials || !id) return send(res, 400, { valid: false, error: 'invalid_request' });
 
+    const hwidSecret = env.HWID_HASH_SECRET;
+    if (credentials.kind === 'account' && !hwidSecret) {
+      return send(res, 503, { valid: false, error: 'account_not_configured' });
+    }
+
     const { data, error } = credentials.kind === 'account'
       ? await client.rpc('client_register_download_for_license', {
           p_license_id: credentials.licenseId,
-          p_hwid_hash: hashHwid(credentials.hwid, env.HWID_HASH_SECRET),
+          p_hwid_hash: hashHwid(credentials.hwid, hwidSecret as string),
           p_client_protocol: readClientProtocol(req),
           p_id: id,
         })
