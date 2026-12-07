@@ -417,6 +417,20 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
     return send(res, 200, { licenses: data ?? [] });
   };
 
+  const listHwidBindings = async (req: ApiRequest, res: ApiResponse) => {
+    if (req.method !== 'GET') {
+      res.setHeader('Allow', 'GET');
+      return send(res, 405, { error: 'method_not_allowed' });
+    }
+    if (!authorizeAdminRequest(req, res, env)) return;
+    const { data, error } = await client.rpc('admin_list_hwid_bindings', {});
+    if (error) {
+      logApiFailure(req, '/api/admin/devices', 'admin_list_hwid_bindings RPC', error);
+      return send(res, 500, { error: 'internal_error' });
+    }
+    return send(res, 200, { bindings: data ?? [] });
+  };
+
   const create = async (req: ApiRequest, res: ApiResponse) => {
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST');
@@ -561,6 +575,7 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
 
   return {
     list,
+    listHwidBindings,
     create,
     update,
     audit,

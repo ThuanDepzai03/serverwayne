@@ -74,6 +74,7 @@ type PaymentDetails = {
 type ApiResult = Record<string, unknown> & {
   error?: string;
   code?: string;
+  license?: CustomerLicense;
   download_url?: string;
   licenses?: CustomerLicense[];
   orders?: PurchaseOrder[];
@@ -434,6 +435,45 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
     }
   }
 
+  async function activateLicenseKey() {
+    if (!session) return;
+    const key = licenseKeyInput.trim();
+    if (!key) return;
+
+    setLoading(true);
+    setError('');
+    setNotice('');
+    setActivationCode('');
+    try {
+      const linked = await apiRequest('/api/user/licenses/link', session.access_token, {
+        method: 'POST',
+        body: JSON.stringify({ key }),
+      });
+      const licenseId = linked.license?.license_id;
+      if (typeof licenseId !== 'string') throw new Error('internal_error');
+
+      await refreshDashboard();
+      const result = await apiRequest('/api/user/licenses/desktop-code', session.access_token, {
+        method: 'POST',
+        body: JSON.stringify({ license_id: licenseId }),
+      });
+      if (typeof result.code !== 'string') throw new Error('internal_error');
+
+      const codeValue = result.code;
+      setLicenseKeyInput('');
+      setActivationCode(codeValue);
+      setNotice('Opening Wayne. The license period starts after the tool accepts this one-time code.');
+      window.setTimeout(() => {
+        setActivationCode((current) => current === codeValue ? '' : current);
+      }, 5 * 60 * 1000);
+      window.location.assign(createDesktopActivationUrl(codeValue));
+    } catch (activationError) {
+      setError(readableError(activationError instanceof Error ? activationError.message : undefined));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function refreshDashboard() {
     if (!session) return;
     const result = await apiRequest('/api/user/dashboard', session.access_token);
@@ -723,7 +763,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
               <div>
                 <span className="portal-kicker">WAYNE EXTERNAL · WINDOWS</span>
                 <h2>Did the tool fail to open?</h2>
-                <p>On a phone? Open this dashboard on your Windows PC and select Launch Tool. This one-time code expires in 5 minutes.</p>
+                <p>This one-time code expires in 5 minutes. If you are on another device, open this dashboard on your Windows PC and repeat the activation.</p>
               </div>
               <code>{activationCode}</code>
               <button onClick={() => void copyText(activationCode, 'activation-code')}>
@@ -777,8 +817,12 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
               </a>
             </section>
             <section className="portal-link-license">
-              <div><span className="portal-kicker">ALREADY HAVE A KEY?</span><strong>Link a license to your account</strong><p>Enter a key from the Wayne app to manage it and claim share rewards.</p></div>
-              <div><input value={licenseKeyInput} onChange={(event) => setLicenseKeyInput(event.currentTarget.value)} placeholder="Paste license key" aria-label="License key to link" /><button onClick={() => void linkLicense()} disabled={loading || !licenseKeyInput.trim()}>Link license <ArrowRight size={14} /></button></div>
+              <div><span className="portal-kicker">ALREADY HAVE A KEY?</span><strong>Activate a key in Wayne</strong><p>Paste a key to link it to your account and open Wayne on this computer. The timer starts when Wayne accepts the code.</p></div>
+              <div>
+                <input value={licenseKeyInput} onChange={(event) => setLicenseKeyInput(event.currentTarget.value)} placeholder="Paste license key" aria-label="License key to activate" />
+                <button onClick={() => void activateLicenseKey()} disabled={loading || !licenseKeyInput.trim()}>{loading ? 'Preparing…' : 'Activate key'} <Play size={14} /></button>
+                <button className="portal-link-only-button" onClick={() => void linkLicense()} disabled={loading || !licenseKeyInput.trim()}>Link only</button>
+              </div>
             </section>
             <div className="portal-section-heading"><div><span className="portal-kicker">HISTORY</span><h2>Purchase orders</h2></div></div>
             <OrderList orders={dashboard.orders} />

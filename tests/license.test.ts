@@ -329,6 +329,32 @@ describe('license API handlers', () => {
     expect(allowed.result.body?.licenses).toHaveLength(1);
   });
 
+  it('protects the HWID inventory and returns license/account bindings to admins', async () => {
+    const binding = {
+      hwid_fingerprint: '0123456789abcdef',
+      keys_on_hwid: 2,
+      key: 'license-key',
+      plan: 'day',
+      duration_hours: 24,
+      last_seen_at: '2026-12-07T00:00:00.000Z',
+      account_email: 'user@example.com',
+      account_user_id: 'user-id',
+    };
+    const client = clientWithRpc([binding]);
+    const handlers = createAdminLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });
+    const denied = responseHarness();
+    await handlers.listHwidBindings(request('GET', undefined), denied.response);
+    expect(denied.result.status).toBe(401);
+    expect(client.rpc).not.toHaveBeenCalled();
+
+    const allowed = responseHarness();
+    await handlers.listHwidBindings(request('GET', undefined, {
+      authorization: 'Bearer private-admin-secret',
+    }), allowed.response);
+    expect(client.rpc).toHaveBeenCalledWith('admin_list_hwid_bindings', {});
+    expect(allowed.result.body?.bindings).toEqual([binding]);
+  });
+
   it('creates a duration plan through the audited admin RPC', async () => {
     const client = clientWithRpc({ ...activeTrial, plan: 'day', duration_hours: 72 });
     const handlers = createAdminLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });

@@ -10,6 +10,7 @@ import adminTournament from '../server/api/admin/tournament.js';
 import adminTournamentFinalize from '../server/api/admin/tournament/finalize.js';
 import adminTournamentPayout from '../server/api/admin/tournament/payout.js';
 import adminSession from '../server/api/admin/session.js';
+import adminDevices from '../server/api/admin/devices.js';
 import adminLicenses from '../server/api/admin/licenses/index.js';
 import adminLicense from '../server/api/admin/licenses/[key].js';
 import adminLicenseAction from '../server/api/admin/licenses/[key]/[action].js';
@@ -42,6 +43,7 @@ const staticRoutes: Record<string, RouteHandler> = {
   'admin/tournament/finalize': adminTournamentFinalize,
   'admin/tournament/payout': adminTournamentPayout,
   'admin/session': adminSession,
+  'admin/devices': adminDevices,
   'admin/licenses': adminLicenses,
   'share/create': shareCreate,
   'share/reward': shareReward,

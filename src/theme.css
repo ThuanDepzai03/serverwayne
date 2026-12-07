@@ -209,13 +209,18 @@ html[data-theme='dark'] .portal-tool-launch,
 html[data-theme='dark'] .portal-submit,
 html[data-theme='dark'] .portal-contact-card > a,
 html[data-theme='dark'] .portal-contact-link,
-html[data-theme='dark'] .portal-link-license button,
+html[data-theme='dark'] .portal-link-license button:not(.portal-link-only-button),
 html[data-theme='dark'] .portal-plan-badge,
 html[data-theme='dark'] .admin-orders-login form > button,
 html[data-theme='dark'] .tournament-admin-heading > button,
 html[data-theme='dark'] .tournament-winner-form > button {
   color: #fff;
   background: var(--wayne-accent);
+}
+html[data-theme='dark'] .portal-link-license .portal-link-only-button {
+  color: var(--wayne-text);
+  background: #101015;
+  border-color: var(--wayne-line);
 }
 html[data-theme='dark'] .portal-back,
 html[data-theme='dark'] .portal-signout,

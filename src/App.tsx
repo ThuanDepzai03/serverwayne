@@ -60,6 +60,16 @@ type License = {
   status: Status;
   remaining_seconds: number | null;
 };
+type DeviceBinding = {
+  hwid_fingerprint: string;
+  keys_on_hwid: number;
+  key: string;
+  plan: Plan;
+  duration_hours: number;
+  last_seen_at: string;
+  account_email: string | null;
+  account_user_id: string | null;
+};
 type AuditEntry = {
   id: number;
   action: string;
@@ -71,6 +81,7 @@ type ApiResult = {
   authenticated?: boolean;
   license?: License;
   licenses?: License[];
+  bindings?: DeviceBinding[];
   history?: AuditEntry[];
   error?: string;
 };
@@ -174,6 +185,7 @@ function AdminConsole() {
   const [checkingSession, setCheckingSession] = useState(true);
   const [secret, setSecret] = useState('');
   const [licenses, setLicenses] = useState<License[]>([]);
+  const [deviceBindings, setDeviceBindings] = useState<DeviceBinding[]>([]);
   const [loadingLicenses, setLoadingLicenses] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -203,8 +215,12 @@ function AdminConsole() {
   async function loadLicenses() {
     setLoadingLicenses(true);
     try {
-      const result = await requestJson('/api/admin/licenses');
-      setLicenses(result.licenses ?? []);
+      const [licenseResult, deviceResult] = await Promise.all([
+        requestJson('/api/admin/licenses'),
+        requestJson('/api/admin/devices'),
+      ]);
+      setLicenses(licenseResult.licenses ?? []);
+      setDeviceBindings(deviceResult.bindings ?? []);
       setRemainingSnapshotAt(performance.now() / 1000);
       setError('');
     } catch (loadError) {
@@ -259,6 +275,7 @@ function AdminConsole() {
       await requestJson('/api/admin/logout', { method: 'POST' });
       setAuthenticated(false);
       setLicenses([]);
+      setDeviceBindings([]);
       setCreatedKey('');
       setError('');
     } catch (logoutError) {
@@ -411,20 +428,18 @@ function AdminConsole() {
     revoked: licenses.filter((license) => license.status === 'revoked').length,
   };
   const activeDurationCounts = new Map<string, { plan: Plan; durationHours: number; count: number }>();
-  for (const license of licenses) {
-    if (license.status !== 'active' || license.hwid_count === 0) continue;
-    const key = `${license.plan}:${license.duration_hours}`;
+  for (const binding of deviceBindings) {
+    const key = `${binding.plan}:${binding.duration_hours}`;
     const group = activeDurationCounts.get(key);
-    if (group) group.count += license.hwid_count;
+    if (group) group.count += 1;
     else activeDurationCounts.set(key, {
-      plan: license.plan,
-      durationHours: license.duration_hours,
-      count: license.hwid_count,
+      plan: binding.plan,
+      durationHours: binding.duration_hours,
+      count: 1,
     });
   }
-  const activeDeviceCount = licenses
-    .filter((license) => license.status === 'active')
-    .reduce((count, license) => count + license.hwid_count, 0);
+  const activeDeviceCount = deviceBindings.length;
+  const uniqueActiveHwids = new Set(deviceBindings.map((binding) => binding.hwid_fingerprint)).size;
   const activeDurationGroups = [...activeDurationCounts.values()]
     .sort((left, right) => left.durationHours - right.durationHours);
 
@@ -450,19 +465,24 @@ function AdminConsole() {
       </Table.Td>
     </Table.Tr>
   ));
-  const deviceRows = licenses
-    .filter((license) => license.status === 'active' && license.hwid_count > 0 &&
-      license.key.toLowerCase().includes(deviceSearch.trim().toLowerCase()))
-    .map((license) => (
-      <Table.Tr key={license.key}>
-        <Table.Td><code className="table-key">{license.key}</code></Table.Td>
-        <Table.Td><span className={`plan-tag plan-${license.plan}`}>{planLabel(license.plan)}</span></Table.Td>
-        <Table.Td>{durationLabel(license.duration_hours)}</Table.Td>
-        <Table.Td>{license.hwid_count} / {license.max_hwid_count === -1 ? 'Unlimited' : license.max_hwid_count}</Table.Td>
-        <Table.Td><Badge color="teal" variant="light" size="sm">Active</Badge></Table.Td>
-        <Table.Td className="date-cell">{formatDate(license.expires_at)}</Table.Td>
-        <Table.Td><span className="remaining-cell">{formatRemaining(license, Math.floor(now / 1000 - remainingSnapshotAt))}</span></Table.Td>
-        <Table.Td className="date-cell">{formatDate(license.last_seen_at)}</Table.Td>
+  const deviceRows = deviceBindings
+    .filter((binding) => [
+      binding.hwid_fingerprint,
+      binding.key,
+      binding.account_email ?? '',
+      binding.account_user_id ?? '',
+    ].some((value) => value.toLowerCase().includes(deviceSearch.trim().toLowerCase())))
+    .map((binding) => (
+      <Table.Tr key={`${binding.hwid_fingerprint}:${binding.key}`}>
+        <Table.Td><code className="table-key">{binding.hwid_fingerprint}</code></Table.Td>
+        <Table.Td>{binding.keys_on_hwid}</Table.Td>
+        <Table.Td><code className="table-key">{binding.key}</code></Table.Td>
+        <Table.Td>
+          <span>{binding.account_email ?? 'Not linked to an account'}</span>
+          {binding.account_user_id && <small className="device-account-id">{binding.account_user_id}</small>}
+        </Table.Td>
+        <Table.Td><span className={`plan-tag plan-${binding.plan}`}>{planLabel(binding.plan)}</span></Table.Td>
+        <Table.Td className="date-cell">{formatDate(binding.last_seen_at)}</Table.Td>
       </Table.Tr>
     ));
 
@@ -557,7 +577,7 @@ function AdminConsole() {
               <div className="table-scroll">
                 <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="md" className="license-table">
                   <Table.Thead><Table.Tr>
-                    <Table.Th>DEVICES</Table.Th><Table.Th>KEY</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>STATUS</Table.Th>
+                    <Table.Th>DEVICES / LIMIT</Table.Th><Table.Th>KEY</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>STATUS</Table.Th>
                     <Table.Th>EXPIRES AT</Table.Th><Table.Th>REMAINING</Table.Th><Table.Th>ACTIVATED AT</Table.Th>
                     <Table.Th>LAST SEEN</Table.Th><Table.Th>ACTIONS</Table.Th>
                   </Table.Tr></Table.Thead>
@@ -572,14 +592,14 @@ function AdminConsole() {
                   </Table.Tbody>
                 </Table>
               </div>
-              <div className="table-footer"><span><span className="table-live-dot" /> Live remaining time</span><Button variant="subtle" size="compact-sm" leftSection={<RefreshCcw size={14} />} onClick={() => void loadLicenses()} loading={loadingLicenses}>Refresh</Button></div>
+              <div className="table-footer"><span><span className="table-live-dot" /> Device count / maximum; Unlimited means no device cap</span><Button variant="subtle" size="compact-sm" leftSection={<RefreshCcw size={14} />} onClick={() => void loadLicenses()} loading={loadingLicenses}>Refresh</Button></div>
               </Card>
             </> : <>
               <section className="active-device-summary" aria-label="Active devices by license duration">
                 <div className="active-device-total">
                   <div className="active-device-kicker"><Monitor size={15} /> ACTIVE DEVICE BINDINGS</div>
                   <strong>{activeDeviceCount}</strong>
-                  <span>Active device bindings across non-expired licenses</span>
+                <span>{uniqueActiveHwids} unique HWID fingerprints across non-expired licenses</span>
                 </div>
                 <div className="active-device-breakdown">
                   {activeDurationGroups.length ? activeDurationGroups.map((group) => (
@@ -594,26 +614,26 @@ function AdminConsole() {
               <Card className="table-panel" padding={0} radius="md" withBorder>
                 <div className="table-toolbar">
                   <div><Text className="form-kicker">DEVICE INVENTORY</Text><Title order={2}>Active license bindings <span className="result-count">{deviceRows.length}</span></Title></div>
-                  <TextInput leftSection={<Search size={15} />} placeholder="Search key" value={deviceSearch} onChange={(event) => setDeviceSearch(event.currentTarget.value)} aria-label="Search active device bindings by license key" />
+                  <TextInput leftSection={<Search size={15} />} placeholder="Search HWID, key, or account" value={deviceSearch} onChange={(event) => setDeviceSearch(event.currentTarget.value)} aria-label="Search active device bindings by HWID, key, or account" />
                 </div>
                 <div className="table-scroll">
                   <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="md" className="device-table">
                     <Table.Thead><Table.Tr>
-                      <Table.Th>KEY</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>DURATION</Table.Th><Table.Th>DEVICES</Table.Th>
-                      <Table.Th>STATUS</Table.Th><Table.Th>EXPIRES AT</Table.Th><Table.Th>REMAINING</Table.Th><Table.Th>LAST SEEN</Table.Th>
+                      <Table.Th>HWID FINGERPRINT</Table.Th><Table.Th>KEYS ON DEVICE</Table.Th><Table.Th>KEY</Table.Th>
+                      <Table.Th>ACCOUNT</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>LAST SEEN</Table.Th>
                     </Table.Tr></Table.Thead>
                     <Table.Tbody>
-                      {deviceRows.length ? deviceRows : <Table.Tr><Table.Td colSpan={8}>
+                      {deviceRows.length ? deviceRows : <Table.Tr><Table.Td colSpan={6}>
                         <div className="empty-state">
                           {loadingLicenses ? <FileClock size={23} /> : <Monitor size={23} />}
                           <strong>{loadingLicenses ? 'Loading devices' : activeDeviceCount ? 'No matching devices' : 'No active devices'}</strong>
-                          <span>{activeDeviceCount ? 'Try another license key search.' : 'Devices appear here after a valid license is activated.'}</span>
+                          <span>{activeDeviceCount ? 'Try another HWID, key, or account search.' : 'Devices appear here after a valid license is activated.'}</span>
                         </div>
                       </Table.Td></Table.Tr>}
                     </Table.Tbody>
                   </Table>
                 </div>
-                <div className="table-footer"><span><span className="table-live-dot" /> HWIDs are stored as server-side hashes</span><Button variant="subtle" size="compact-sm" leftSection={<RefreshCcw size={14} />} onClick={() => void loadLicenses()} loading={loadingLicenses}>Refresh</Button></div>
+                <div className="table-footer"><span><span className="table-live-dot" /> Fingerprints are stable, one-way IDs; last seen does not mean currently online</span><Button variant="subtle" size="compact-sm" leftSection={<RefreshCcw size={14} />} onClick={() => void loadLicenses()} loading={loadingLicenses}>Refresh</Button></div>
               </Card>
             </>}
 

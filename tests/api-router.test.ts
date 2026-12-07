@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   adminTournament: vi.fn().mockResolvedValue(undefined),
   adminTournamentFinalize: vi.fn().mockResolvedValue(undefined),
   adminTournamentPayout: vi.fn().mockResolvedValue(undefined),
+  adminDevices: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../server/api/share/create.js', () => ({ default: mocks.shareCreate }));
@@ -24,6 +25,7 @@ vi.mock('../server/api/tournament/prizes.js', () => ({ default: mocks.tournament
 vi.mock('../server/api/admin/tournament.js', () => ({ default: mocks.adminTournament }));
 vi.mock('../server/api/admin/tournament/finalize.js', () => ({ default: mocks.adminTournamentFinalize }));
 vi.mock('../server/api/admin/tournament/payout.js', () => ({ default: mocks.adminTournamentPayout }));
+vi.mock('../server/api/admin/devices.js', () => ({ default: mocks.adminDevices }));
 
 import handler from '../api/router.js';
 
@@ -114,6 +116,19 @@ describe('Vercel API catch-all router', () => {
     expect(mocks.adminTournament).toHaveBeenCalledWith(adminRequest, adminResponse.response);
     expect(mocks.adminTournamentFinalize).toHaveBeenCalledWith(finalizeRequest, finalizeResponse.response);
     expect(mocks.adminTournamentPayout).toHaveBeenCalledWith(payoutRequest, payoutResponse.response);
+  });
+
+  it('routes the admin HWID inventory endpoint', async () => {
+    const req = {
+      method: 'GET',
+      headers: {},
+      query: { path: ['admin', 'devices'] },
+    } as ApiRequest;
+    const { response } = responseHarness();
+
+    await handler(req, response);
+
+    expect(mocks.adminDevices).toHaveBeenCalledWith(req, response);
   });
 
   it('routes desktop-code, exchange, and validation through the shared function', async () => {
