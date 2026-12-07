@@ -517,6 +517,9 @@ button { cursor: pointer; }
 }
 .welcome-footer-brand { gap: 7px; color: #55555a; font-size: 9px; font-weight: 700; letter-spacing: .06em; }
 .welcome-footer-brand img { width: 21px; height: 21px; object-fit: cover; border-radius: 6px; }
+.welcome-footer-socials { display: flex; align-items: center; gap: 14px; }
+.welcome-footer-socials a { color: #77777d; text-decoration: none; transition: color .18s ease; }
+.welcome-footer-socials a:hover { color: var(--welcome-blue); }
 
 @media (max-width: 900px) {
   .welcome-nav, .welcome-hero, .welcome-community, .welcome-footer { width: min(100% - 52px, 680px); }

@@ -88,6 +88,10 @@ export default function WelcomePage() {
         </a>
         <span>© {new Date().getFullYear()} Wayne External</span>
         <span>Made for the Wayne community</span>
+        <nav className="welcome-footer-socials" aria-label="Community links">
+          <a href="https://discord.gg/SHW5pSkAb" target="_blank" rel="noopener noreferrer">Discord</a>
+          <a href="https://t.me/+enKquWNQbLI1ZDE1" target="_blank" rel="noopener noreferrer">Telegram</a>
+        </nav>
       </footer>
     </main>
   );
