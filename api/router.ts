@@ -14,6 +14,8 @@ import adminDevices from '../server/api/admin/devices.js';
 import adminLicenses from '../server/api/admin/licenses/index.js';
 import adminLicense from '../server/api/admin/licenses/[key].js';
 import adminLicenseAction from '../server/api/admin/licenses/[key]/[action].js';
+import authLogin from '../server/api/auth/login.js';
+import authRegister from '../server/api/auth/register.js';
 import shareCreate from '../server/api/share/create.js';
 import shareReward from '../server/api/share/reward.js';
 import shareLink from '../server/api/share/[code].js';
@@ -39,6 +41,8 @@ const staticRoutes: Record<string, RouteHandler> = {
   activate,
   trial,
   validate,
+  'auth/login': authLogin,
+  'auth/register': authRegister,
   'admin/create-key': adminCreateKey,
   'admin/login': adminLogin,
   'admin/logout': adminLogout,
