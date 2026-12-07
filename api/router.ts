@@ -33,6 +33,11 @@ import dllList from '../server/api/dlls/list.js';
 import dllDownload from '../server/api/dlls/download.js';
 import adminDlls from '../server/api/admin/dlls/index.js';
 import adminDll from '../server/api/admin/dlls/[id].js';
+import adminGames from '../server/api/admin/games/index.js';
+import adminGame from '../server/api/admin/games/[id].js';
+import adminFps from '../server/api/admin/fps/index.js';
+import adminFpsRelease from '../server/api/admin/fps/[id].js';
+import fpsLatest from '../server/api/fps/latest.js';
 import type { ApiRequest, ApiResponse } from '../server/api/_lib/license.js';
 
 type RouteHandler = (req: ApiRequest, res: ApiResponse) => Promise<unknown>;
@@ -68,6 +73,9 @@ const staticRoutes: Record<string, RouteHandler> = {
   'dlls/list': dllList,
   'dlls/download': dllDownload,
   'admin/dlls': adminDlls,
+  'admin/games': adminGames,
+  'admin/fps': adminFps,
+  'fps/latest': fpsLatest,
 };
 
 function getPathSegments(req: ApiRequest): string[] {
@@ -110,6 +118,12 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
   } else if (segments[0] === 'admin' && segments[1] === 'dlls' && segments.length === 3) {
     req.query.id = segments[2];
     routeHandler = adminDll;
+  } else if (segments[0] === 'admin' && segments[1] === 'games' && segments.length === 3) {
+    req.query.id = segments[2];
+    routeHandler = adminGame;
+  } else if (segments[0] === 'admin' && segments[1] === 'fps' && segments.length === 3) {
+    req.query.id = segments[2];
+    routeHandler = adminFpsRelease;
   }
 
   if (!routeHandler) return res.status(404).json({ error: 'not_found' });

@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   adminTournamentFinalize: vi.fn().mockResolvedValue(undefined),
   adminTournamentPayout: vi.fn().mockResolvedValue(undefined),
   adminDevices: vi.fn().mockResolvedValue(undefined),
+  adminFps: vi.fn().mockResolvedValue(undefined),
+  adminFpsRelease: vi.fn().mockResolvedValue(undefined),
+  fpsLatest: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../server/api/share/create.js', () => ({ default: mocks.shareCreate }));
@@ -26,6 +29,9 @@ vi.mock('../server/api/admin/tournament.js', () => ({ default: mocks.adminTourna
 vi.mock('../server/api/admin/tournament/finalize.js', () => ({ default: mocks.adminTournamentFinalize }));
 vi.mock('../server/api/admin/tournament/payout.js', () => ({ default: mocks.adminTournamentPayout }));
 vi.mock('../server/api/admin/devices.js', () => ({ default: mocks.adminDevices }));
+vi.mock('../server/api/admin/fps/index.js', () => ({ default: mocks.adminFps }));
+vi.mock('../server/api/admin/fps/[id].js', () => ({ default: mocks.adminFpsRelease }));
+vi.mock('../server/api/fps/latest.js', () => ({ default: mocks.fpsLatest }));
 
 import handler from '../api/router.js';
 
@@ -129,6 +135,36 @@ describe('Vercel API catch-all router', () => {
     await handler(req, response);
 
     expect(mocks.adminDevices).toHaveBeenCalledWith(req, response);
+  });
+
+  it('routes FPS release APIs', async () => {
+    const adminRequest = {
+      method: 'GET',
+      headers: {},
+      query: { path: ['admin', 'fps'] },
+    } as ApiRequest;
+    const releaseRequest = {
+      method: 'POST',
+      headers: {},
+      query: { path: ['admin', 'fps', 'release-1'] },
+    } as ApiRequest;
+    const clientRequest = {
+      method: 'GET',
+      headers: {},
+      query: { path: ['fps', 'latest'] },
+    } as ApiRequest;
+    const adminResponse = responseHarness();
+    const releaseResponse = responseHarness();
+    const clientResponse = responseHarness();
+
+    await handler(adminRequest, adminResponse.response);
+    await handler(releaseRequest, releaseResponse.response);
+    await handler(clientRequest, clientResponse.response);
+
+    expect(mocks.adminFps).toHaveBeenCalledWith(adminRequest, adminResponse.response);
+    expect(releaseRequest.query?.id).toBe('release-1');
+    expect(mocks.adminFpsRelease).toHaveBeenCalledWith(releaseRequest, releaseResponse.response);
+    expect(mocks.fpsLatest).toHaveBeenCalledWith(clientRequest, clientResponse.response);
   });
 
   it('routes desktop-code, exchange, and validation through the shared function', async () => {

@@ -9,6 +9,7 @@ import {
   FileInput,
   Group,
   Modal,
+  Select,
   Stack,
   Switch,
   Table,
@@ -34,6 +35,14 @@ type DllAsset = {
   active: boolean;
   download_count: number;
   updated_at: string;
+};
+
+type Game = {
+  id: string;
+  name: string;
+  slug: string;
+  process_name: string;
+  active: boolean;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -73,6 +82,18 @@ async function fetchDlls(): Promise<DllAsset[]> {
     throw new Error('invalid_response');
   }
   return payload.dlls;
+}
+
+async function fetchGames(): Promise<Game[]> {
+  const payload = await requestJson('/api/admin/games');
+  if (!Array.isArray(payload.games)) return [];
+  return payload.games.filter((value): value is Game =>
+    isRecord(value) &&
+    typeof value.id === 'string' &&
+    typeof value.name === 'string' &&
+    typeof value.slug === 'string' &&
+    typeof value.process_name === 'string' &&
+    typeof value.active === 'boolean');
 }
 
 function errorText(error: unknown) {
@@ -118,6 +139,13 @@ async function requestJson(url: string, init?: RequestInit): Promise<Record<stri
 
 export default function AdminDllsPage() {
   const [dlls, setDlls] = useState<DllAsset[]>([]);
+  const [games, setGames] = useState<Game[]>([]);
+  const [gameModalOpen, setGameModalOpen] = useState(false);
+  const [editingGame, setEditingGame] = useState<Game | null>(null);
+  const [gameName, setGameName] = useState('');
+  const [gameSlug, setGameSlug] = useState('');
+  const [gameProcess, setGameProcess] = useState('');
+  const [gameActive, setGameActive] = useState(true);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -136,7 +164,9 @@ export default function AdminDllsPage() {
     setLoading(true);
     setError('');
     try {
-      setDlls(await fetchDlls());
+      const [nextDlls, nextGames] = await Promise.all([fetchDlls(), fetchGames()]);
+      setDlls(nextDlls);
+      setGames(nextGames);
     } catch (loadError) {
       setError(errorText(loadError));
     } finally {
@@ -167,6 +197,65 @@ export default function AdminDllsPage() {
     setActive(dll.active);
     setError('');
     setEditing(dll);
+  }
+
+  function openCreateGame() {
+    setEditingGame(null);
+    setGameName('');
+    setGameSlug('');
+    setGameProcess('');
+    setGameActive(true);
+    setGameModalOpen(true);
+  }
+
+  function openEditGame(game: Game) {
+    setEditingGame(game);
+    setGameName(game.name);
+    setGameSlug(game.slug);
+    setGameProcess(game.process_name);
+    setGameActive(game.active);
+    setGameModalOpen(true);
+  }
+
+  async function saveGame(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      await requestJson(editingGame
+        ? `/api/admin/games/${encodeURIComponent(editingGame.id)}`
+        : '/api/admin/games', {
+        method: editingGame ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: gameName,
+          slug: gameSlug,
+          process_name: gameProcess,
+          active: gameActive,
+        }),
+      });
+      setGameModalOpen(false);
+      setNotice(editingGame ? 'Game updated.' : 'Game created.');
+      await loadDlls();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? `Could not save the game: ${saveError.message}` : 'Could not save the game.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteGame(game: Game) {
+    if (!window.confirm(`Delete ${game.name}? DLLs will keep their saved game name.`)) return;
+    setBusy(true);
+    try {
+      await requestJson(`/api/admin/games/${encodeURIComponent(game.id)}`, { method: 'DELETE' });
+      setNotice('Game deleted.');
+      await loadDlls();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? `Could not delete the game: ${deleteError.message}` : 'Could not delete the game.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function createDll(event: FormEvent<HTMLFormElement>) {
@@ -301,6 +390,45 @@ export default function AdminDllsPage() {
       {error && <Alert color="red" icon={<AlertCircle size={16} />} className="management-alert">{error}</Alert>}
       {notice && <Alert color="teal" className="management-alert">{notice}</Alert>}
 
+      <Card padding="md" radius="md" withBorder className="management-alert">
+        <Group justify="space-between" align="flex-start">
+          <div>
+            <Text className="form-kicker">GAME CATALOGUE</Text>
+            <Title order={3}>Games <span className="result-count">{games.length}</span></Title>
+          </div>
+          <Button size="compact-sm" leftSection={<Plus size={15} />} onClick={openCreateGame}>Add game</Button>
+        </Group>
+        {games.length ? (
+          <Table mt="md" verticalSpacing="xs" horizontalSpacing="sm">
+            <Table.Thead>
+              <Table.Tr>
+                <Table.Th>NAME</Table.Th>
+                <Table.Th>PROCESS</Table.Th>
+                <Table.Th>STATUS</Table.Th>
+                <Table.Th>ACTIONS</Table.Th>
+              </Table.Tr>
+            </Table.Thead>
+            <Table.Tbody>
+              {games.map((gameItem) => (
+                <Table.Tr key={gameItem.id}>
+                  <Table.Td><strong>{gameItem.name}</strong><small className="device-account-id">{gameItem.slug}</small></Table.Td>
+                  <Table.Td>{gameItem.process_name || '—'}</Table.Td>
+                  <Table.Td><Badge color={gameItem.active ? 'teal' : 'gray'} variant="light">{gameItem.active ? 'active' : 'inactive'}</Badge></Table.Td>
+                  <Table.Td>
+                    <Group gap={4} wrap="nowrap">
+                      <ActionIcon variant="subtle" aria-label={`Edit ${gameItem.name}`} onClick={() => openEditGame(gameItem)}><Pencil size={15} /></ActionIcon>
+                      <ActionIcon variant="subtle" color="red" aria-label={`Delete ${gameItem.name}`} onClick={() => void deleteGame(gameItem)}><Trash2 size={15} /></ActionIcon>
+                    </Group>
+                  </Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        ) : (
+          <Text size="sm" c="dimmed" mt="md">No games configured.</Text>
+        )}
+      </Card>
+
       <Card className="table-panel" padding={0} radius="md" withBorder>
         <div className="table-toolbar">
           <div>
@@ -390,7 +518,14 @@ export default function AdminDllsPage() {
             />
             <TextInput label="Name" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
             <TextInput label="Version" value={version} onChange={(event) => setVersion(event.currentTarget.value)} />
-            <TextInput label="Game" value={game} onChange={(event) => setGame(event.currentTarget.value)} />
+            <Select
+              label="Game"
+              value={game}
+              onChange={(value) => setGame(value ?? 'universal')}
+              data={games.filter((item) => item.active).map((item) => ({ value: item.name, label: item.name }))}
+              allowDeselect={false}
+              required
+            />
             <Textarea label="Description" value={description} onChange={(event) => setDescription(event.currentTarget.value)} autosize minRows={3} />
             <Switch label="Active" checked={active} onChange={(event) => setActive(event.currentTarget.checked)} />
             {error && <Alert color="red" icon={<AlertCircle size={16} />}>{error}</Alert>}
@@ -412,7 +547,14 @@ export default function AdminDllsPage() {
               <TextInput label="File" value={editing.file_name} readOnly />
               <TextInput label="Name" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
               <TextInput label="Version" value={version} onChange={(event) => setVersion(event.currentTarget.value)} />
-              <TextInput label="Game" value={game} onChange={(event) => setGame(event.currentTarget.value)} />
+              <Select
+                label="Game"
+                value={game}
+                onChange={(value) => setGame(value ?? 'universal')}
+                data={games.map((item) => ({ value: item.name, label: item.name }))}
+                allowDeselect={false}
+                required
+              />
               <Textarea label="Description" value={description} onChange={(event) => setDescription(event.currentTarget.value)} autosize minRows={3} />
               <Switch label="Active" checked={active} onChange={(event) => setActive(event.currentTarget.checked)} />
               {error && <Alert color="red" icon={<AlertCircle size={16} />}>{error}</Alert>}
@@ -441,6 +583,23 @@ export default function AdminDllsPage() {
             </Group>
           </Stack>
         )}
+      </Modal>
+      <Modal
+        opened={gameModalOpen}
+        onClose={() => setGameModalOpen(false)}
+        closeButtonProps={{ 'aria-label': 'Close dialog' }}
+        title={editingGame ? 'Edit game' : 'Add game'}
+        centered
+      >
+        <form onSubmit={saveGame}>
+          <Stack gap="md">
+            <TextInput label="Name" value={gameName} onChange={(event) => setGameName(event.currentTarget.value)} required />
+            <TextInput label="Slug" value={gameSlug} onChange={(event) => setGameSlug(event.currentTarget.value)} placeholder="cs2" />
+            <TextInput label="Process name" value={gameProcess} onChange={(event) => setGameProcess(event.currentTarget.value)} placeholder="cs2.exe" />
+            <Switch label="Active" checked={gameActive} onChange={(event) => setGameActive(event.currentTarget.checked)} />
+            <Button type="submit" loading={busy} leftSection={<Pencil size={15} />}>{editingGame ? 'Save game' : 'Create game'}</Button>
+          </Stack>
+        </form>
       </Modal>
     </>
   );

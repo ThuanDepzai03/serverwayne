@@ -26,6 +26,7 @@ import {
   Copy,
   CreditCard,
   FileClock,
+  Gauge,
   History,
   KeyRound,
   LogOut,
@@ -44,6 +45,7 @@ import UserPortal from './UserPortal';
 import AdminOrdersPage from './AdminOrdersPage';
 import AdminTournamentPage from './AdminTournamentPage';
 import AdminDllsPage from './AdminDllsPage';
+import AdminFpsPage from './AdminFpsPage';
 import TournamentPage from './TournamentPage';
 
 type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'year' | 'lifetime';
@@ -195,7 +197,7 @@ function AdminConsole() {
   const [notice, setNotice] = useState('');
   const [search, setSearch] = useState('');
   const [deviceSearch, setDeviceSearch] = useState('');
-  const [activeSection, setActiveSection] = useState<'licenses' | 'devices' | 'dlls'>('licenses');
+  const [activeSection, setActiveSection] = useState<'licenses' | 'devices' | 'dlls' | 'fps'>('licenses');
   const [statusFilter, setStatusFilter] = useState<string | null>('all');
   const [planFilter, setPlanFilter] = useState<string | null>('all');
   const [now, setNow] = useState(performance.now());
@@ -529,6 +531,9 @@ function AdminConsole() {
           <button type="button" className={`side-link${activeSection === 'dlls' ? ' is-active' : ''}`} onClick={() => setActiveSection('dlls')} aria-current={activeSection === 'dlls' ? 'page' : undefined}>
             <Package size={17} /><span>DLL library</span>{activeSection === 'dlls' && <span className="active-indicator" />}
           </button>
+          <button type="button" className={`side-link${activeSection === 'fps' ? ' is-active' : ''}`} onClick={() => setActiveSection('fps')} aria-current={activeSection === 'fps' ? 'page' : undefined}>
+            <Gauge size={17} /><span>Add FPS</span>{activeSection === 'fps' && <span className="active-indicator" />}
+          </button>
           <a className="side-link" href="/admin/orders"><CreditCard size={17} /><span>Purchase orders</span></a>
           <a className="side-link" href="/admin/tournament"><Trophy size={17} /><span>Tournament prizes</span></a>
         </nav>
@@ -541,7 +546,7 @@ function AdminConsole() {
 
       <main className="main-area">
         <header className="topbar">
-          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeSection === 'devices' ? 'Devices' : activeSection === 'dlls' ? 'DLL library' : 'License keys'}</strong></div>
+          <div className="breadcrumbs"><span>Workspace</span><span className="crumb-slash">/</span><strong>{activeSection === 'devices' ? 'Devices' : activeSection === 'dlls' ? 'DLL library' : activeSection === 'fps' ? 'Add FPS' : 'License keys'}</strong></div>
           <div className="topbar-right">
             <div className="connection-state"><span className="status-dot" /> Secure console</div>
             {authenticated && <Button variant="subtle" color="gray" size="compact-sm" leftSection={<LogOut size={15} />} onClick={signOut} disabled={busy} className="signout-button">Sign out</Button>}
@@ -573,7 +578,7 @@ function AdminConsole() {
           </section>
         ) : (
           <section className="management-view">
-            {activeSection === 'dlls' ? <AdminDllsPage /> : <>
+            {activeSection === 'dlls' ? <AdminDllsPage /> : activeSection === 'fps' ? <AdminFpsPage /> : <>
             <div className="page-heading">
               <div>
                 <div className="eyebrow"><span className="eyebrow-line" /> {activeSection === 'devices' ? 'DEVICE OPERATIONS' : 'LICENSE OPERATIONS'}</div>
