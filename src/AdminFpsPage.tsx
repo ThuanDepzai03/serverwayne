@@ -74,9 +74,30 @@ function errorText(error: unknown) {
   if (!(error instanceof Error)) return 'Could not load FPS releases. Try again.';
   if (error.message === 'unauthorized') return 'Your admin session ended. Sign in again.';
   if (error.message === 'invalid_response') return 'The server returned an invalid FPS release response.';
+  if (error.message === 'internal_error') return 'The server could not complete the request. Check the server function logs.';
+  if (error.message === 'storage_unavailable') return 'FPS storage is unavailable. Check the storage bucket and server configuration.';
+  if (error.message === 'invalid_request') return 'The server rejected the FPS release request. Check the release details and applied database migration.';
   if (error.message === 'storage_cleanup_failed') return 'The release entry was deleted, but its storage file could not be removed.';
   if (error.message === 'not_found_or_active') return 'The active FPS release cannot be deleted.';
   return 'Could not complete the FPS release action. Check the server configuration and try again.';
+}
+
+function publishErrorText(error: unknown, stage: string) {
+  const code = error instanceof Error ? error.message : '';
+  const reason = code === 'unauthorized'
+    ? 'Your admin session ended; sign in again.'
+    : code === 'invalid_request'
+      ? 'The server rejected the release details. Verify the migration is applied and the version/file values are valid.'
+      : code === 'invalid_response'
+        ? 'The server returned an invalid upload response.'
+        : code === 'storage_unavailable'
+          ? 'Supabase could not create the signed upload URL; check the fps-app bucket and service-role configuration.'
+          : code === 'upload_failed'
+            ? 'Supabase rejected the executable upload; check bucket size limits and storage settings.'
+            : code === 'internal_error'
+              ? 'The server encountered an internal error; check the Vercel function logs for this request.'
+              : 'An unexpected network or processing error occurred.';
+  return `Publish failed during ${stage}: ${reason}`;
 }
 
 export default function AdminFpsPage() {
@@ -137,8 +158,10 @@ export default function AdminFpsPage() {
     setError('');
     setNotice('');
     let createdId: string | null = null;
+    let stage = 'file preparation';
     try {
       const checksum = await sha256(file);
+      stage = 'release creation';
       const result = await requestJson('/api/admin/fps', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -158,14 +181,16 @@ export default function AdminFpsPage() {
       }
       createdId = release.id;
 
+      stage = 'executable upload';
       const uploaded = await supabase.storage.from('fps-app').uploadToSignedUrl(
         upload.path,
         upload.token,
         file,
         { contentType: 'application/octet-stream', cacheControl: '3600', upsert: false },
       );
-      if (uploaded.error) throw new Error('storage_unavailable');
+      if (uploaded.error) throw new Error('upload_failed');
 
+      stage = 'release finalization';
       await requestJson(`/api/admin/fps/${encodeURIComponent(release.id)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -184,11 +209,7 @@ export default function AdminFpsPage() {
           cleanupFailed = true;
         }
       }
-      const detail = createError instanceof Error && createError.message === 'storage_unavailable'
-        ? 'The executable could not be uploaded.'
-        : createError instanceof Error && createError.message === 'invalid_response'
-          ? 'The server returned an invalid upload response.'
-          : 'The FPS release could not be published.';
+      const detail = publishErrorText(createError, stage);
       setError(cleanupFailed ? `${detail} The pending release could not be cleaned up; refresh the list and retry.` : detail);
     } finally {
       setBusy(false);
