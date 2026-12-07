@@ -3,11 +3,13 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   isRecord,
   logApiFailure,
+  readClientProtocol,
   validAdminSecret,
   validAdminSession,
   type ApiRequest,
   type ApiResponse,
 } from './license.js';
+import { hashHwid, isValidHwid, normalizeHwid } from './hwid.js';
 
 const BUCKET = 'dlls';
 const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
@@ -44,14 +46,23 @@ function readText(value: unknown, max: number): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : '';
 }
 
-function readCredentials(req: ApiRequest): { key: string; hwid: string } | null {
-  if (!isRecord(req.body)) return null;
-  const { key, hwid } = req.body;
-  if (
-    typeof key !== 'string' || key.length < 1 || key.length > 128 ||
-    typeof hwid !== 'string' || hwid.length < 1 || hwid.length > 256
-  ) return null;
-  return { key, hwid };
+function readCredentials(req: ApiRequest):
+  | { kind: 'legacy'; key: string; hwid: string }
+  | { kind: 'account'; licenseId: string; hwid: string }
+  | null {
+  if (!isRecord(req.body) || typeof req.body.hwid !== 'string') return null;
+  const hwid = normalizeHwid(req.body.hwid);
+  if (!isValidHwid(hwid)) return null;
+
+  if (typeof req.body.license_id === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(req.body.license_id)) {
+    return { kind: 'account', licenseId: req.body.license_id, hwid };
+  }
+
+  if (typeof req.body.key === 'string' && req.body.key.length > 0 && req.body.key.length <= 128) {
+    return { kind: 'legacy', key: req.body.key, hwid };
+  }
+  return null;
 }
 
 function publicDll(row: Record<string, unknown>, downloadUrl?: string | null) {
@@ -248,10 +259,16 @@ export function createDllClientHandlers({ client, storage, rateLimiter }: Client
       if (!limit.success) return send(res, 429, { valid: false, error: 'rate_limited' });
     }
 
-    const { data, error } = await client.rpc('client_list_dlls', {
-      p_key: credentials.key,
-      p_hwid: credentials.hwid,
-    });
+    const { data, error } = credentials.kind === 'account'
+      ? await client.rpc('client_list_dlls_for_license', {
+          p_license_id: credentials.licenseId,
+          p_hwid_hash: hashHwid(credentials.hwid, env.HWID_HASH_SECRET),
+          p_client_protocol: readClientProtocol(req),
+        })
+      : await client.rpc('client_list_dlls', {
+          p_key: credentials.key,
+          p_hwid: credentials.hwid,
+        });
     if (error) {
       logApiFailure(req, '/api/dlls', 'client_list_dlls RPC', error);
       return send(res, 500, { valid: false, error: 'internal_error' });
@@ -280,11 +297,18 @@ export function createDllClientHandlers({ client, storage, rateLimiter }: Client
     const id = isRecord(req.body) && typeof req.body.id === 'string' ? req.body.id : null;
     if (!credentials || !id) return send(res, 400, { valid: false, error: 'invalid_request' });
 
-    const { data, error } = await client.rpc('client_register_download', {
-      p_key: credentials.key,
-      p_hwid: credentials.hwid,
-      p_id: id,
-    });
+    const { data, error } = credentials.kind === 'account'
+      ? await client.rpc('client_register_download_for_license', {
+          p_license_id: credentials.licenseId,
+          p_hwid_hash: hashHwid(credentials.hwid, env.HWID_HASH_SECRET),
+          p_client_protocol: readClientProtocol(req),
+          p_id: id,
+        })
+      : await client.rpc('client_register_download', {
+          p_key: credentials.key,
+          p_hwid: credentials.hwid,
+          p_id: id,
+        });
     if (error) {
       logApiFailure(req, '/api/dlls/download', 'client_register_download RPC', error);
       return send(res, 500, { valid: false, error: 'internal_error' });
