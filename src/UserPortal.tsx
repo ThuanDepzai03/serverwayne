@@ -21,7 +21,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { supabase } from './lib/supabase';
+import { getAuthRedirectUrl, supabase } from './lib/supabase';
 import { createDesktopActivationUrl } from './lib/desktop';
 import { calculateUsdEquivalentCents } from './pricing';
 
@@ -216,8 +216,25 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
   }, []);
 
   useEffect(() => {
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const errorCode = fragment.get('error_code');
+    if (!errorCode) return;
+
+    if (page === 'dashboard') {
+      window.location.replace(`/login${window.location.hash}`);
+      return;
+    }
+
+    setError(errorCode === 'otp_expired'
+      ? 'This email link has expired or was already used. Enter your email and resend the verification email.'
+      : 'This authentication link is invalid or has expired. Request a new email and try again.');
+    if (errorCode === 'otp_expired') setCanResendConfirmation(true);
+    window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+  }, [page]);
+
+  useEffect(() => {
     if (page === 'dashboard' && sessionReady && !session) {
-      window.location.replace('/login');
+      window.location.replace(`/login${window.location.hash}`);
     }
   }, [page, session, sessionReady]);
 
@@ -276,7 +293,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
         const { data, error: authError } = await supabase.auth.signUp({
           email: email.trim(),
           password,
-          options: { emailRedirectTo: `${window.location.origin}${redirect}` },
+          options: { emailRedirectTo: getAuthRedirectUrl(redirect) },
         });
         if (authError) throw authError;
         if (data.session) {
@@ -312,7 +329,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
       const { error: resendError } = await supabase.auth.resend({
         type: 'signup',
         email: email.trim(),
-        options: { emailRedirectTo: `${window.location.origin}${redirect}` },
+        options: { emailRedirectTo: getAuthRedirectUrl(redirect) },
       });
       if (resendError) throw resendError;
       setNotice('If your email is not verified, instructions will be sent. Check your spam folder too.');
@@ -336,7 +353,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
     setError('');
     try {
       const { error: authError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${window.location.origin}/reset-password`,
+        redirectTo: getAuthRedirectUrl('/reset-password'),
       });
       if (authError) throw authError;
       setNotice('If the email exists, password reset instructions will be sent to your inbox.');
@@ -608,7 +625,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
                 {loading ? 'Processing…' : isRegister ? 'Create account' : 'Sign in'} <ArrowRight size={16} />
               </button>
             </form>
-            {isRegister && canResendConfirmation && (
+            {canResendConfirmation && (
               <button
                 className="portal-text-button"
                 type="button"
