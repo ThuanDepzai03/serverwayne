@@ -1,6 +1,25 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Badge, Button, Card, Table, Text, Title } from '@mantine/core';
-import { AlertCircle, Package, RefreshCcw } from 'lucide-react';
+import type { FormEvent } from 'react';
+import {
+  ActionIcon,
+  Alert,
+  Badge,
+  Button,
+  Card,
+  FileInput,
+  Group,
+  Modal,
+  Stack,
+  Switch,
+  Table,
+  Text,
+  Textarea,
+  TextInput,
+  Title,
+  Tooltip,
+} from '@mantine/core';
+import { AlertCircle, Package, Pencil, Plus, RefreshCcw, Trash2 } from 'lucide-react';
+import { supabase } from './lib/supabase';
 
 type DllAsset = {
   id: string;
@@ -82,10 +101,36 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+async function sha256(file: File) {
+  const bytes = await file.arrayBuffer();
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function requestJson(url: string, init?: RequestInit): Promise<Record<string, unknown>> {
+  const response = await fetch(url, { ...init, credentials: 'same-origin' });
+  const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok) {
+    throw new Error(typeof payload.error === 'string' ? payload.error : 'internal_error');
+  }
+  return payload;
+}
+
 export default function AdminDllsPage() {
   const [dlls, setDlls] = useState<DllAsset[]>([]);
   const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editing, setEditing] = useState<DllAsset | null>(null);
+  const [deleting, setDeleting] = useState<DllAsset | null>(null);
+  const [file, setFile] = useState<File | null>(null);
+  const [name, setName] = useState('');
+  const [version, setVersion] = useState('1.0.0');
+  const [game, setGame] = useState('universal');
+  const [description, setDescription] = useState('');
+  const [active, setActive] = useState(true);
 
   const loadDlls = useCallback(async () => {
     setLoading(true);
@@ -103,23 +148,158 @@ export default function AdminDllsPage() {
     void loadDlls();
   }, [loadDlls]);
 
+  function openCreate() {
+    setFile(null);
+    setName('');
+    setVersion('1.0.0');
+    setGame('universal');
+    setDescription('');
+    setActive(true);
+    setError('');
+    setCreateOpen(true);
+  }
+
+  function openEdit(dll: DllAsset) {
+    setName(dll.name);
+    setVersion(dll.version);
+    setGame(dll.game);
+    setDescription(dll.description);
+    setActive(dll.active);
+    setError('');
+    setEditing(dll);
+  }
+
+  async function createDll(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!file) {
+      setError('Choose a DLL file to upload.');
+      return;
+    }
+    if (!supabase) {
+      setError('Supabase storage is not configured.');
+      return;
+    }
+
+    setBusy(true);
+    setError('');
+    setNotice('');
+    let createdId: string | null = null;
+    try {
+      const checksum = await sha256(file);
+      const result = await requestJson('/api/admin/dlls', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          version,
+          game,
+          description,
+          file_name: file.name,
+          size_bytes: file.size,
+          sha256: checksum,
+          active,
+        }),
+      });
+      const dll = isRecord(result.dll) ? result.dll : null;
+      const upload = isRecord(result.upload) ? result.upload : null;
+      if (!dll || typeof dll.id !== 'string' || !upload ||
+          typeof upload.path !== 'string' || typeof upload.token !== 'string') {
+        throw new Error('invalid_response');
+      }
+      createdId = dll.id;
+
+      const uploaded = await supabase.storage.from('dlls').uploadToSignedUrl(
+        upload.path,
+        upload.token,
+        file,
+        { contentType: 'application/octet-stream', cacheControl: '3600', upsert: false },
+      );
+      if (uploaded.error) throw new Error('storage_unavailable');
+
+      await requestJson(`/api/admin/dlls/${encodeURIComponent(dll.id)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ size_bytes: file.size, sha256: checksum }),
+      });
+
+      setCreateOpen(false);
+      setNotice('DLL uploaded and published.');
+      await loadDlls();
+    } catch (createError) {
+      if (createdId) {
+        await requestJson(`/api/admin/dlls/${encodeURIComponent(createdId)}`, { method: 'DELETE' }).catch(() => undefined);
+      }
+      setError(createError instanceof Error && createError.message === 'storage_unavailable'
+        ? 'Could not upload the DLL binary.'
+        : createError instanceof Error && createError.message === 'invalid_response'
+          ? 'The server returned an invalid upload response.'
+          : 'Could not create the DLL entry.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editing) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await requestJson(`/api/admin/dlls/${encodeURIComponent(editing.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, version, game, description, active }),
+      });
+      setEditing(null);
+      setNotice('DLL details updated.');
+      await loadDlls();
+    } catch (editError) {
+      setError(editError instanceof Error ? `Could not update the DLL: ${editError.message}` : 'Could not update the DLL.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteDll() {
+    if (!deleting) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await requestJson(`/api/admin/dlls/${encodeURIComponent(deleting.id)}`, {
+        method: 'DELETE',
+      });
+      setDeleting(null);
+      setNotice('DLL deleted.');
+      await loadDlls();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? `Could not delete the DLL: ${deleteError.message}` : 'Could not delete the DLL.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
       <div className="page-heading">
         <div>
           <div className="eyebrow"><span className="eyebrow-line" /> DLL CATALOGUE</div>
           <Title order={1}>DLL library</Title>
-          <Text className="page-subtitle">Review catalogue metadata and publication status.</Text>
+          <Text className="page-subtitle">Upload, edit, and remove DLL catalogue entries.</Text>
         </div>
-        <Button variant="light" leftSection={<RefreshCcw size={15} />} onClick={() => void loadDlls()} loading={loading}>
-          Refresh
-        </Button>
+        <Group gap="xs">
+          <Button variant="light" leftSection={<RefreshCcw size={15} />} onClick={() => void loadDlls()} loading={loading}>
+            Refresh
+          </Button>
+          <Button leftSection={<Plus size={15} />} onClick={openCreate}>
+            Add DLL
+          </Button>
+        </Group>
       </div>
 
-      <Alert color="gray" icon={<Package size={16} />} className="management-alert">
-        This view shows metadata only. Binary upload and distribution are not available here.
-      </Alert>
       {error && <Alert color="red" icon={<AlertCircle size={16} />} className="management-alert">{error}</Alert>}
+      {notice && <Alert color="teal" className="management-alert">{notice}</Alert>}
 
       <Card className="table-panel" padding={0} radius="md" withBorder>
         <div className="table-toolbar">
@@ -139,6 +319,7 @@ export default function AdminDllsPage() {
                 <Table.Th>SIZE</Table.Th>
                 <Table.Th>DOWNLOADS</Table.Th>
                 <Table.Th>UPDATED</Table.Th>
+                <Table.Th>ACTIONS</Table.Th>
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
@@ -159,10 +340,24 @@ export default function AdminDllsPage() {
                   <Table.Td>{formatBytes(dll.size_bytes)}</Table.Td>
                   <Table.Td>{dll.download_count}</Table.Td>
                   <Table.Td>{formatDate(dll.updated_at)}</Table.Td>
+                  <Table.Td>
+                    <Group gap={4} wrap="nowrap">
+                      <Tooltip label="Edit DLL">
+                        <ActionIcon variant="subtle" color="gray" aria-label={`Edit ${dll.name}`} onClick={() => openEdit(dll)}>
+                          <Pencil size={15} />
+                        </ActionIcon>
+                      </Tooltip>
+                      <Tooltip label="Delete DLL">
+                        <ActionIcon variant="subtle" color="red" aria-label={`Delete ${dll.name}`} onClick={() => setDeleting(dll)}>
+                          <Trash2 size={15} />
+                        </ActionIcon>
+                      </Tooltip>
+                    </Group>
+                  </Table.Td>
                 </Table.Tr>
               )) : (
                 <Table.Tr>
-                  <Table.Td colSpan={7}>
+                  <Table.Td colSpan={8}>
                     <div className="empty-state">
                       {loading ? <RefreshCcw size={23} /> : <Package size={23} />}
                       <strong>{loading ? 'Loading DLL catalogue' : error ? 'Catalogue unavailable' : 'No DLL entries'}</strong>
@@ -175,6 +370,78 @@ export default function AdminDllsPage() {
           </Table>
         </div>
       </Card>
+
+      <Modal
+        opened={createOpen}
+        onClose={() => setCreateOpen(false)}
+        closeButtonProps={{ 'aria-label': 'Close dialog' }}
+        title="Add DLL"
+        centered
+      >
+        <form onSubmit={createDll}>
+          <Stack gap="md">
+            <FileInput
+              label="DLL file"
+              placeholder="Choose a .dll file"
+              accept=".dll"
+              value={file}
+              onChange={setFile}
+              required
+            />
+            <TextInput label="Name" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
+            <TextInput label="Version" value={version} onChange={(event) => setVersion(event.currentTarget.value)} />
+            <TextInput label="Game" value={game} onChange={(event) => setGame(event.currentTarget.value)} />
+            <Textarea label="Description" value={description} onChange={(event) => setDescription(event.currentTarget.value)} autosize minRows={3} />
+            <Switch label="Active" checked={active} onChange={(event) => setActive(event.currentTarget.checked)} />
+            {error && <Alert color="red" icon={<AlertCircle size={16} />}>{error}</Alert>}
+            <Button type="submit" loading={busy} leftSection={<Plus size={15} />}>Upload DLL</Button>
+          </Stack>
+        </form>
+      </Modal>
+
+      <Modal
+        opened={Boolean(editing)}
+        onClose={() => setEditing(null)}
+        closeButtonProps={{ 'aria-label': 'Close dialog' }}
+        title="Edit DLL"
+        centered
+      >
+        {editing && (
+          <form onSubmit={saveEdit}>
+            <Stack gap="md">
+              <TextInput label="File" value={editing.file_name} readOnly />
+              <TextInput label="Name" value={name} onChange={(event) => setName(event.currentTarget.value)} required />
+              <TextInput label="Version" value={version} onChange={(event) => setVersion(event.currentTarget.value)} />
+              <TextInput label="Game" value={game} onChange={(event) => setGame(event.currentTarget.value)} />
+              <Textarea label="Description" value={description} onChange={(event) => setDescription(event.currentTarget.value)} autosize minRows={3} />
+              <Switch label="Active" checked={active} onChange={(event) => setActive(event.currentTarget.checked)} />
+              {error && <Alert color="red" icon={<AlertCircle size={16} />}>{error}</Alert>}
+              <Button type="submit" loading={busy} leftSection={<Pencil size={15} />}>Save changes</Button>
+            </Stack>
+          </form>
+        )}
+      </Modal>
+
+      <Modal
+        opened={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        closeButtonProps={{ 'aria-label': 'Close dialog' }}
+        title="Delete DLL?"
+        centered
+      >
+        {deleting && (
+          <Stack gap="md">
+            <Text size="sm">This removes <strong>{deleting.name}</strong> from the catalogue and deletes its binary from storage.</Text>
+            {error && <Alert color="red" icon={<AlertCircle size={16} />}>{error}</Alert>}
+            <Group justify="flex-end">
+              <Button variant="default" onClick={() => setDeleting(null)}>Cancel</Button>
+              <Button color="red" loading={busy} leftSection={<Trash2 size={15} />} onClick={() => void deleteDll()}>
+                Delete DLL
+              </Button>
+            </Group>
+          </Stack>
+        )}
+      </Modal>
     </>
   );
 }

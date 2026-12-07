@@ -19,8 +19,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     return res.status(400).json({ ok: false, error: 'invalid_request' });
   }
 
-  const url = process.env.SUPABASE_URL;
-  const anonKey = process.env.SUPABASE_ANON_KEY;
+  const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+  const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
   if (!url || !anonKey) return res.status(503).json({ ok: false, error: 'account_not_configured' });
 
   const auth = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
