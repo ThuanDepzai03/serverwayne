@@ -40,10 +40,14 @@ function price(value: number) {
 }
 
 const planNames: Record<string, string> = {
-  day: '1 day',
-  month: '1 month',
-  three_months: '3 months',
-  lifetime: 'Lifetime',
+  day: 'Wayne External · 1 day',
+  month: 'Wayne External · 1 month',
+  three_months: 'Wayne External · 3 months',
+  lifetime: 'Wayne External · Lifetime',
+  internal_day: 'Wayne Internal · 1 day',
+  internal_month: 'Wayne Internal · 1 month',
+  internal_three_months: 'Wayne Internal · 3 months',
+  internal_lifetime: 'Wayne Internal · Lifetime',
 };
 
 export default function AdminOrdersPage() {
@@ -160,7 +164,7 @@ export default function AdminOrdersPage() {
       ) : (
         <section className="admin-orders-content">
           <div className="admin-orders-title">
-            <div><span className="portal-kicker">WAYNE EXTERNAL · ADMIN</span><h1>Purchase orders</h1><p>Confirm transfers to issue licenses to the correct accounts.</p></div>
+            <div><span className="portal-kicker">WAYNE EXTERNAL & INTERNAL · ADMIN</span><h1>Purchase orders</h1><p>Confirm transfers to issue licenses for the correct Wayne edition.</p></div>
             <button onClick={() => void loadOrders()} disabled={busy}>Refresh</button>
           </div>
           {error && <div className="portal-alert portal-alert-error"><X size={15} />{error}</div>}

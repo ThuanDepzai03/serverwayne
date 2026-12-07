@@ -410,6 +410,28 @@ describe('customer portal API handlers', () => {
     });
   });
 
+  it.each([
+    ['internal_day', 10000],
+    ['internal_month', 120000],
+    ['internal_three_months', 240000],
+    ['internal_lifetime', 500000],
+  ])('creates a separate Wayne Internal order for %s', async (planCode, priceVnd) => {
+    const fake = customerClient({
+      user: verifiedUser,
+      rpcData: { id: order-, plan_code: planCode, price_vnd: priceVnd },
+    });
+    const handlers = createCustomerHandlers({ client: fake.client, env: paymentEnv });
+    const { response, result } = responseHarness();
+
+    await handlers.createOrder(request('POST', { plan_code: planCode, price_vnd: 1 }, '******'), response);
+
+    expect(fake.rpc).toHaveBeenCalledWith('customer_create_purchase_order', {
+      p_user_id: verifiedUser.id,
+      p_plan_code: planCode,
+      p_transfer_reference: expect.stringMatching(/^WAYNE-[A-F0-9]{12}$/),
+    });
+    expect(result.status).toBe(201);
+  });
   it('creates a pending order for manual Telegram payment when bank details are not configured', async () => {
     const fake = customerClient({
       user: verifiedUser,

@@ -244,7 +244,10 @@ export function createCustomerHandlers({
     const user = await authenticatedUser(req, client);
     if (!user) return send(res, 401, { error: 'unauthorized' });
     if (!record(req.body) ||
-        !['day', 'month', 'three_months', 'lifetime'].includes(String(req.body.plan_code))) {
+        ![
+          'day', 'month', 'three_months', 'lifetime',
+          'internal_day', 'internal_month', 'internal_three_months', 'internal_lifetime',
+        ].includes(String(req.body.plan_code))) {
       return send(res, 400, { error: 'invalid_request' });
     }
     if (!(await isRateLimited(req, rateLimiter)).success) {

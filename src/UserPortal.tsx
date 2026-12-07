@@ -85,10 +85,14 @@ type ApiResult = Record<string, unknown> & {
 const adminTelegramUrl = 'https://t.me/+enKquWNQbLI1ZDE1';
 
 const plans = [
-  { code: 'day', name: '1 day', duration: '24 hours', price: 5000 },
-  { code: 'month', name: '1 month', duration: '30 days', price: 60000 },
-  { code: 'three_months', name: '3 months', duration: '90 days', price: 120000, featured: true },
-  { code: 'lifetime', name: 'Lifetime', duration: 'Unlimited', price: 250000 },
+  { code: 'day', edition: 'Wayne External', name: '1 day', duration: '24 hours', price: 5000 },
+  { code: 'month', edition: 'Wayne External', name: '1 month', duration: '30 days', price: 60000 },
+  { code: 'three_months', edition: 'Wayne External', name: '3 months', duration: '90 days', price: 120000, featured: true },
+  { code: 'lifetime', edition: 'Wayne External', name: 'Lifetime', duration: 'Unlimited', price: 250000 },
+  { code: 'internal_day', edition: 'Wayne Internal', name: '1 day', duration: '24 hours', price: 10000 },
+  { code: 'internal_month', edition: 'Wayne Internal', name: '1 month', duration: '30 days', price: 120000 },
+  { code: 'internal_three_months', edition: 'Wayne Internal', name: '3 months', duration: '90 days', price: 240000, featured: true },
+  { code: 'internal_lifetime', edition: 'Wayne Internal', name: 'Lifetime', duration: 'Unlimited', price: 500000 },
 ] as const;
 
 function formatPrice(value: number) {
@@ -850,8 +854,9 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
             <div className="portal-plan-grid">
               {plans.map((plan) => <article className={`portal-plan-card${'featured' in plan && plan.featured ? ' featured' : ''}`} key={plan.code}>
                 {'featured' in plan && plan.featured && <span className="portal-plan-badge">MOST POPULAR</span>}
-                <span className="portal-plan-duration">{plan.duration}</span>
+                <span className="portal-plan-duration">{plan.edition}</span>
                 <h2>{plan.name}</h2>
+                <small>{plan.duration}</small>
                 <strong className="portal-plan-price">
                   <span>{formatPrice(plan.price)}</span>
                   <small title="USD equivalent using the prize-pool conversion formula">{formatUsdEquivalent(plan.price)}</small>
