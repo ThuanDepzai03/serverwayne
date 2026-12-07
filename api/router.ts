@@ -27,6 +27,10 @@ import userDesktopExchange from '../server/api/user/licenses/desktop-exchange.js
 import userDesktopValidate from '../server/api/user/licenses/desktop-validate.js';
 import tournamentPrizes from '../server/api/tournament/prizes.js';
 import licenseSigningPublicKey from '../server/api/license/signing-public-key.js';
+import dllList from '../server/api/dlls/list.js';
+import dllDownload from '../server/api/dlls/download.js';
+import adminDlls from '../server/api/admin/dlls/index.js';
+import adminDll from '../server/api/admin/dlls/[id].js';
 import type { ApiRequest, ApiResponse } from '../server/api/_lib/license.js';
 
 type RouteHandler = (req: ApiRequest, res: ApiResponse) => Promise<unknown>;
@@ -57,6 +61,9 @@ const staticRoutes: Record<string, RouteHandler> = {
   'user/licenses/desktop-validate': userDesktopValidate,
   'license/signing-public-key': licenseSigningPublicKey,
   'tournament/prizes': tournamentPrizes,
+  'dlls/list': dllList,
+  'dlls/download': dllDownload,
+  'admin/dlls': adminDlls,
 };
 
 function getPathSegments(req: ApiRequest): string[] {
@@ -96,6 +103,9 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     req.query.key = segments[2];
     req.query.action = segments[3];
     routeHandler = adminLicenseAction;
+  } else if (segments[0] === 'admin' && segments[1] === 'dlls' && segments.length === 3) {
+    req.query.id = segments[2];
+    routeHandler = adminDll;
   }
 
   if (!routeHandler) return res.status(404).json({ error: 'not_found' });

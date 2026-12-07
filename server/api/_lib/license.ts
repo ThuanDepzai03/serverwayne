@@ -87,7 +87,7 @@ export function logApiFailure(req: ApiRequest, route: string, stage: string, err
   }));
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -160,7 +160,7 @@ async function captureHwidValue(
   return true;
 }
 
-function validAdminSecret(req: ApiRequest, expected: string | undefined): boolean {
+export function validAdminSecret(req: ApiRequest, expected: string | undefined): boolean {
   const authorization = req.headers.authorization;
   if (!expected || typeof authorization !== 'string' || !authorization.startsWith('Bearer ')) {
     return false;
@@ -189,7 +189,7 @@ function readAdminSession(req: ApiRequest): string | null {
   return cookie?.slice(ADMIN_SESSION_COOKIE.length + 1) ?? null;
 }
 
-function validAdminSession(req: ApiRequest, secret: string | undefined): boolean {
+export function validAdminSession(req: ApiRequest, secret: string | undefined): boolean {
   if (!secret) return false;
   const token = readAdminSession(req);
   if (!token) return false;
