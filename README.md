@@ -19,6 +19,10 @@ All `/api/*` endpoints are rewritten to a single Vercel function so the deployme
 
 ## Endpoints
 
+### FPS counter release
+
+The desktop client calls `POST /api/fps/latest` with an account `license_id` and `client_protocol: 2`, or a legacy `key`, plus the machine `hwid`. The endpoint validates the license and device before returning release metadata and a short-lived download URL. The client checks this endpoint when opening the FPS Counter view and installs a newer release automatically; launching the FPS executable remains a separate action.
+
 `POST /api/activate`
 
 ```json

@@ -115,3 +115,15 @@ export function getDllRateLimiter() {
     prefix: 'vortex:dlls',
   });
 }
+
+export function getFpsRateLimiter() {
+  const url = process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (!url || !token) return undefined;
+  return new Ratelimit({
+    redis: new Redis({ url, token }),
+    limiter: Ratelimit.slidingWindow(60, '1 m'),
+    analytics: false,
+    prefix: 'wayne:fps-latest',
+  });
+}

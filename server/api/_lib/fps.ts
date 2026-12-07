@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  readClientProtocol,
   isRecord,
   logApiFailure,
   validAdminSecret,
@@ -8,6 +9,7 @@ import {
   type ApiRequest,
   type ApiResponse,
 } from './license.js';
+import { hashHwid, isValidHwid, normalizeHwid } from './hwid.js';
 
 const BUCKET = 'fps-app';
 const MAX_UPLOAD_BYTES = 256 * 1024 * 1024;
@@ -21,6 +23,7 @@ type HandlerOptions = {
   client: RpcClient;
   storage: SupabaseClient['storage'];
   env: NodeJS.ProcessEnv;
+  rateLimiter?: { limit: (identifier: string) => Promise<{ success: boolean }> };
 };
 
 function send(res: ApiResponse, status: number, body: Record<string, unknown>) {
@@ -55,7 +58,7 @@ function publicRelease(row: Record<string, unknown>, downloadUrl: string) {
   };
 }
 
-export function createFpsHandlers({ client, storage, env }: HandlerOptions) {
+export function createFpsHandlers({ client, storage, env, rateLimiter }: HandlerOptions) {
   const list = async (req: ApiRequest, res: ApiResponse) => {
     if (req.method !== 'GET') {
       res.setHeader('Allow', 'GET');
@@ -195,29 +198,81 @@ export function createFpsHandlers({ client, storage, env }: HandlerOptions) {
   };
 
   const latest = async (req: ApiRequest, res: ApiResponse) => {
-    if (req.method !== 'GET') {
-      res.setHeader('Allow', 'GET');
-      return send(res, 405, { available: false, error: 'method_not_allowed' });
+    if (req.method !== 'POST') {
+      res.setHeader('Allow', 'POST');
+      return send(res, 405, { error: 'method_not_allowed' });
     }
+
+    if (!isRecord(req.body) ||
+        typeof req.body.hwid !== 'string' ||
+        !isValidHwid(req.body.hwid)) {
+      return send(res, 400, { error: 'invalid_request' });
+    }
+
+    const licenseId = req.body.license_id;
+    const key = req.body.key;
+    const isAccountLicense = typeof licenseId === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(licenseId);
+    const isLegacyKey = typeof key === 'string' && key.length > 0 && key.length <= 128;
+    if (isAccountLicense === isLegacyKey) return send(res, 400, { error: 'invalid_request' });
+
+    if (rateLimiter) {
+      const forwarded = req.headers['x-forwarded-for'];
+      const identifier = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : 'unknown';
+      const limit = await rateLimiter.limit(identifier);
+      if (!limit.success) return send(res, 429, { error: 'rate_limited' });
+    }
+
+    const rawHwid = req.body.hwid;
+    const hwid = normalizeHwid(rawHwid);
+    let gate: { data: unknown; error: unknown };
+    if (isAccountLicense) {
+      if (!env.HWID_HASH_SECRET) {
+        logApiFailure(req, '/api/fps/latest', 'configuration', new Error('HWID_HASH_SECRET is missing'));
+        return send(res, 500, { error: 'internal_error' });
+      }
+      gate = await client.rpc('validate_desktop_license', {
+        p_license_id: licenseId,
+        p_hwid_hash: hashHwid(hwid, env.HWID_HASH_SECRET),
+        p_client_protocol: readClientProtocol(req),
+      });
+    } else {
+      gate = await client.rpc('client_check_license', {
+        p_key: key,
+        p_hwid: rawHwid,
+      });
+    }
+    if (gate.error) {
+      logApiFailure(req, '/api/fps/latest', 'license validation RPC', gate.error);
+      return send(res, 500, { error: 'internal_error' });
+    }
+    const licenseResult = isRecord(gate.data) ? gate.data : {};
+    if (licenseResult.valid !== true) {
+      return send(res, 403, {
+        valid: false,
+        error: typeof licenseResult.error === 'string' ? licenseResult.error : 'license_inactive',
+      });
+    }
+
     const { data, error } = await client.rpc('client_latest_fps_release', {});
     if (error) {
       logApiFailure(req, '/api/fps/latest', 'client_latest_fps_release RPC', error);
-      return send(res, 500, { available: false, error: 'internal_error' });
+      return send(res, 500, { error: 'internal_error' });
     }
     const result = isRecord(data) ? data : {};
     const release = isRecord(result.release) ? result.release : null;
     if (result.available !== true || !release || typeof release.storage_path !== 'string') {
       res.setHeader('Cache-Control', 'no-store');
-      return send(res, 200, { available: false });
+      return send(res, 200, { valid: true, available: false });
     }
 
     const signed = await storage.from(BUCKET).createSignedUrl(release.storage_path, DOWNLOAD_URL_TTL_SECONDS);
     if (signed.error || !signed.data) {
       logApiFailure(req, '/api/fps/latest', 'createSignedUrl', signed.error);
-      return send(res, 503, { available: false, error: 'storage_unavailable' });
+      return send(res, 503, { error: 'storage_unavailable' });
     }
     res.setHeader('Cache-Control', 'no-store');
-    return send(res, 200, { available: true, release: publicRelease(release, signed.data.signedUrl) });
+    return send(res, 200, { valid: true, available: true, release: publicRelease(release, signed.data.signedUrl) });
   };
 
   return { list, create, finalize, remove, latest };

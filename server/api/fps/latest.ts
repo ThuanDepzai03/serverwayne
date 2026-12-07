@@ -1,5 +1,5 @@
 import { createFpsHandlers } from '../_lib/fps.js';
-import { getLicenseClient, getSupabaseClient } from '../_lib/runtime.js';
+import { getFpsRateLimiter, getLicenseClient, getSupabaseClient } from '../_lib/runtime.js';
 import { logApiFailure, type ApiRequest, type ApiResponse } from '../_lib/license.js';
 
 export default async function handler(req: ApiRequest, res: ApiResponse) {
@@ -9,6 +9,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       client: getLicenseClient(),
       storage: supabase.storage,
       env: process.env,
+      rateLimiter: getFpsRateLimiter(),
     });
     return await handlers.latest(req, res);
   } catch (error) {

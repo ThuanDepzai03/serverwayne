@@ -33,7 +33,7 @@ function handlers(rpc: Rpc) {
     handler: createFpsHandlers({
       client: { rpc },
       storage,
-      env: { ADMIN_SECRET: 'secret' },
+      env: { ADMIN_SECRET: 'secret', HWID_HASH_SECRET: 'hwid-secret' },
     }),
     storage,
   };
@@ -120,7 +120,9 @@ describe('FPS app release API', () => {
   });
 
   it('returns only the active release with a short-lived signed download URL', async () => {
-    const rpc = vi.fn<Rpc>().mockResolvedValue({
+    const rpc = vi.fn<Rpc>()
+      .mockResolvedValueOnce({ data: { valid: true }, error: null })
+      .mockResolvedValueOnce({
       data: {
         available: true,
         release: {
@@ -134,22 +136,80 @@ describe('FPS app release API', () => {
         },
       },
       error: null,
-    });
+      });
     const { handler, storage } = handlers(rpc);
-    const request = { method: 'GET', headers: {} } as ApiRequest;
+    const request = {
+      method: 'POST',
+      headers: {},
+      body: { key: 'valid-license', hwid: 'device-hwid-1234' },
+    } as ApiRequest;
     const { response, result } = responseHarness();
 
     await handler.latest(request, response);
 
     expect(result.status).toBe(200);
     expect(result.body).toMatchObject({
+      valid: true,
       available: true,
       release: {
         version: '1.2.0',
         download_url: 'https://storage.example/download',
       },
     });
-    expect(rpc).toHaveBeenCalledWith('client_latest_fps_release', {});
+    expect(rpc).toHaveBeenNthCalledWith(1, 'client_check_license', {
+      p_key: 'valid-license',
+      p_hwid: 'device-hwid-1234',
+    });
+    expect(rpc).toHaveBeenNthCalledWith(2, 'client_latest_fps_release', {});
     expect(storage.from).toHaveBeenCalledWith('fps-app');
+  });
+
+  it('does not disclose an FPS release when the license is invalid', async () => {
+    const rpc = vi.fn<Rpc>().mockResolvedValue({
+      data: { valid: false, error: 'expired' },
+      error: null,
+    });
+    const { handler, storage } = handlers(rpc);
+    const request = {
+      method: 'POST',
+      headers: {},
+      body: { key: 'expired-license', hwid: 'device-hwid-1234' },
+    } as ApiRequest;
+    const { response, result } = responseHarness();
+
+    await handler.latest(request, response);
+
+    expect(result.status).toBe(403);
+    expect(result.body).toEqual({ valid: false, error: 'expired' });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(storage.from).not.toHaveBeenCalled();
+  });
+
+  it('validates account licenses by license id and hashed HWID', async () => {
+    const rpc = vi.fn<Rpc>()
+      .mockResolvedValueOnce({ data: { valid: true }, error: null })
+      .mockResolvedValueOnce({ data: { available: false }, error: null });
+    const { handler } = handlers(rpc);
+    const request = {
+      method: 'POST',
+      headers: {},
+      body: {
+        license_id: '123e4567-e89b-42d3-a456-426614174000',
+        hwid: 'device-hwid-1234',
+        client_protocol: 2,
+      },
+    } as ApiRequest;
+    const { response, result } = responseHarness();
+
+    await handler.latest(request, response);
+
+    expect(result.status).toBe(200);
+    expect(result.body).toEqual({ valid: true, available: false });
+    expect(rpc).toHaveBeenNthCalledWith(1, 'validate_desktop_license', {
+      p_license_id: '123e4567-e89b-42d3-a456-426614174000',
+      p_hwid_hash: expect.any(String),
+      p_client_protocol: 2,
+    });
+    expect(rpc).toHaveBeenNthCalledWith(2, 'client_latest_fps_release', {});
   });
 });
