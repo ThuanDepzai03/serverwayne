@@ -418,12 +418,12 @@ describe('customer portal API handlers', () => {
   ])('creates a separate Wayne Internal order for %s', async (planCode, priceVnd) => {
     const fake = customerClient({
       user: verifiedUser,
-      rpcData: { id: order-, plan_code: planCode, price_vnd: priceVnd },
+      rpcData: { id: 'order-1', plan_code: planCode, price_vnd: priceVnd },
     });
     const handlers = createCustomerHandlers({ client: fake.client, env: paymentEnv });
     const { response, result } = responseHarness();
 
-    await handlers.createOrder(request('POST', { plan_code: planCode, price_vnd: 1 }, '******'), response);
+    await handlers.createOrder(request('POST', { plan_code: planCode, price_vnd: 1 }, 'Bearer ******'), response);
 
     expect(fake.rpc).toHaveBeenCalledWith('customer_create_purchase_order', {
       p_user_id: verifiedUser.id,
