@@ -348,6 +348,7 @@ describe('license API handlers', () => {
       key: 'license-key',
       plan: 'day',
       duration_hours: 24,
+      duration_minutes: 1440,
       last_seen_at: '2026-12-07T00:00:00.000Z',
       account_email: 'user@example.com',
       account_user_id: 'user-id',
@@ -374,6 +375,7 @@ describe('license API handlers', () => {
       key: binding.key,
       plan: binding.plan,
       duration_hours: binding.duration_hours,
+      duration_minutes: binding.duration_minutes,
       last_seen_at: binding.last_seen_at,
       account_email: binding.account_email,
       account_user_id: binding.account_user_id,
@@ -389,20 +391,57 @@ describe('license API handlers', () => {
     expect(() => decryptHwid([version, iv, tamperedTag, data].join('.'), 'private-hwid-secret')).toThrow();
   });
 
-  it('creates a duration plan through the audited admin RPC', async () => {
-    const client = clientWithRpc({ ...activeTrial, plan: 'day', duration_hours: 72 });
+  it('creates a duration plan with edition and exact minutes through the audited admin RPC', async () => {
+    const client = clientWithRpc({
+      ...activeTrial, plan: 'day', duration_hours: 0, duration_minutes: 5, edition: 'internal',
+    });
     const handlers = createAdminLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });
     const { response, result } = responseHarness();
 
-    await handlers.create(request('POST', { plan: 'day', duration_hours: 72 }, {
+    await handlers.create(request('POST', { plan: 'day', duration_minutes: 5, edition: 'internal' }, {
       authorization: 'Bearer private-admin-secret',
     }), response);
 
     expect(client.rpc).toHaveBeenCalledWith('admin_create_license', {
-      p_key: expect.any(String), p_plan: 'day', p_duration_hours: 72,
+      p_key: expect.any(String), p_plan: 'day', p_duration_minutes: 5, p_edition: 'internal',
     });
     expect(result.status).toBe(201);
-    expect(result.body?.license).toMatchObject({ plan: 'day', duration_hours: 72 });
+    expect(result.body?.license).toMatchObject({
+      plan: 'day', duration_hours: 0, duration_minutes: 5, edition: 'internal',
+    });
+  });
+
+  it('rejects invalid edition and minute durations before calling the create RPC', async () => {
+    const client = clientWithRpc(activeTrial);
+    const handlers = createAdminLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });
+
+    for (const body of [
+      { plan: 'day', duration_minutes: 0, edition: 'internal' },
+      { plan: 'day', duration_minutes: 5, edition: 'unknown' },
+    ]) {
+      const { response, result } = responseHarness();
+      await handlers.create(request('POST', body, {
+        authorization: 'Bearer private-admin-secret',
+      }), response);
+      expect(result.status).toBe(400);
+    }
+
+    expect(client.rpc).not.toHaveBeenCalled();
+  });
+
+  it('keeps the existing hours-only create payload compatible as External', async () => {
+    const client = clientWithRpc(activeTrial);
+    const handlers = createAdminLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });
+    const { response, result } = responseHarness();
+
+    await handlers.create(request('POST', { plan: 'day', duration_hours: 24 }, {
+      authorization: 'Bearer private-admin-secret',
+    }), response);
+
+    expect(client.rpc).toHaveBeenCalledWith('admin_create_license', {
+      p_key: expect.any(String), p_plan: 'day', p_duration_minutes: 1440, p_edition: 'external',
+    });
+    expect(result.status).toBe(201);
   });
 
   it('creates year licenses through the audited admin RPC', async () => {
@@ -410,12 +449,12 @@ describe('license API handlers', () => {
     const handlers = createAdminLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });
     const { response, result } = responseHarness();
 
-    await handlers.create(request('POST', { plan: 'year', duration_hours: 8760 }, {
+    await handlers.create(request('POST', { plan: 'year', duration_minutes: 525600, edition: 'external' }, {
       authorization: 'Bearer private-admin-secret',
     }), response);
 
     expect(client.rpc).toHaveBeenCalledWith('admin_create_license', {
-      p_key: expect.any(String), p_plan: 'year', p_duration_hours: 8760,
+      p_key: expect.any(String), p_plan: 'year', p_duration_minutes: 525600, p_edition: 'external',
     });
     expect(result.status).toBe(201);
     expect(result.body?.license).toMatchObject({ plan: 'year', duration_hours: 8760 });
@@ -427,7 +466,7 @@ describe('license API handlers', () => {
     const { response, result } = responseHarness();
     const req = {
       ...request('PATCH', {
-        plan: 'week', duration_hours: 168, expires_at: '2026-12-12T12:00:00.000Z',
+        plan: 'week', duration_minutes: 10080, expires_at: '2026-12-12T12:00:00.000Z',
         revoked: false, max_hwid_count: 4,
       }, { authorization: 'Bearer private-admin-secret' }),
       query: { key: 'trial-key' },
@@ -435,8 +474,8 @@ describe('license API handlers', () => {
 
     await handlers.update(req, response);
 
-    expect(client.rpc).toHaveBeenCalledWith('admin_update_license', {
-      p_key: 'trial-key', p_plan: 'week', p_duration_hours: 168,
+    expect(client.rpc).toHaveBeenCalledWith('admin_update_license_minutes', {
+      p_key: 'trial-key', p_plan: 'week', p_duration_minutes: 10080,
       p_expires_at: '2026-12-12T12:00:00.000Z', p_revoked: false, p_max_hwid_count: 4,
     });
     expect(result.status).toBe(200);

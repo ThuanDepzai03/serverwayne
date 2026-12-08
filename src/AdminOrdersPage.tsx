@@ -44,10 +44,10 @@ const planNames: Record<string, string> = {
   month: 'Wayne External · 1 month',
   three_months: 'Wayne External · 3 months',
   lifetime: 'Wayne External · Lifetime',
-  internal_day: 'Wayne Internal · 1 day',
-  internal_month: 'Wayne Internal · 1 month',
-  internal_three_months: 'Wayne Internal · 3 months',
-  internal_lifetime: 'Wayne Internal · Lifetime',
+  internal_day: 'Wayne Internal · Extreme · 1 day',
+  internal_month: 'Wayne Internal · Extreme · 1 month',
+  internal_three_months: 'Wayne Internal · Extreme · 3 months',
+  internal_lifetime: 'Wayne Internal · Extreme · Lifetime',
 };
 
 export default function AdminOrdersPage() {

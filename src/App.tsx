@@ -49,13 +49,16 @@ import AdminFpsPage from './AdminFpsPage';
 import TournamentPage from './TournamentPage';
 
 type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'year' | 'lifetime';
+type Edition = 'external' | 'internal';
 type Status = 'active' | 'expired' | 'revoked' | 'unactivated';
 type License = {
   key: string;
   hwid_count: number;
   max_hwid_count: number;
   plan: Plan;
+  edition: Edition;
   duration_hours: number;
+  duration_minutes: number;
   expires_at: string | null;
   activated_at: string | null;
   last_seen_at: string | null;
@@ -71,6 +74,7 @@ type DeviceBinding = {
   key: string;
   plan: Plan;
   duration_hours: number;
+  duration_minutes: number;
   last_seen_at: string;
   account_email: string | null;
   account_user_id: string | null;
@@ -92,7 +96,8 @@ type ApiResult = {
 };
 type EditDraft = {
   plan: Plan;
-  duration_hours: number | string;
+  duration_minutes: number | string;
+  duration_unit: 'hours' | 'minutes';
   expires_at: string;
   revoked: boolean;
   max_hwid_count: number | string;
@@ -117,6 +122,10 @@ const planDefaults: Record<Plan, number> = {
   year: 8760,
   lifetime: 0,
 };
+const editionOptions = [
+  { value: 'external', label: 'Wayne External' },
+  { value: 'internal', label: 'Wayne Internal · Extreme (DLL access)' },
+];
 
 async function requestJson(url: string, init?: RequestInit): Promise<ApiResult> {
   const response = await fetch(url, { ...init, credentials: 'same-origin' });
@@ -168,17 +177,21 @@ function planLabel(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-function durationLabel(hours: number) {
-  if (hours === 0) return 'Lifetime';
-  if (hours % 168 === 0) {
-    const weeks = hours / 168;
+function durationLabel(minutes: number) {
+  if (minutes === 0) return 'Lifetime';
+  if (minutes % 10080 === 0) {
+    const weeks = minutes / 10080;
     return `${weeks} ${weeks === 1 ? 'week' : 'weeks'}`;
   }
-  if (hours % 24 === 0) {
-    const days = hours / 24;
+  if (minutes % 1440 === 0) {
+    const days = minutes / 1440;
     return `${days} ${days === 1 ? 'day' : 'days'}`;
   }
-  return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  if (minutes % 60 === 0) {
+    const hours = minutes / 60;
+    return `${hours} ${hours === 1 ? 'hour' : 'hours'}`;
+  }
+  return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`;
 }
 
 function routeForKey(key: string) {
@@ -200,11 +213,14 @@ function AdminConsole() {
   const [activeSection, setActiveSection] = useState<'licenses' | 'devices' | 'dlls' | 'fps'>('licenses');
   const [statusFilter, setStatusFilter] = useState<string | null>('all');
   const [planFilter, setPlanFilter] = useState<string | null>('all');
+  const [editionFilter, setEditionFilter] = useState<string | null>('all');
   const [now, setNow] = useState(performance.now());
   const [remainingSnapshotAt, setRemainingSnapshotAt] = useState(performance.now() / 1000);
   const [createOpen, setCreateOpen] = useState(false);
   const [newPlan, setNewPlan] = useState<Plan>('trial');
-  const [newDuration, setNewDuration] = useState<number | string>(72);
+  const [newEdition, setNewEdition] = useState<Edition>('external');
+  const [newDuration, setNewDuration] = useState<number | string>(72 * 60);
+  const [newDurationUnit, setNewDurationUnit] = useState<'hours' | 'minutes'>('hours');
   const [createdKey, setCreatedKey] = useState('');
   const [copied, setCopied] = useState(false);
   const [editing, setEditing] = useState<License | null>(null);
@@ -301,7 +317,10 @@ function AdminConsole() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           plan: newPlan,
-          ...(newPlan === 'lifetime' ? {} : { duration_hours: Number(newDuration) }),
+          edition: newEdition,
+          ...(newPlan === 'lifetime' ? {} : {
+            duration_minutes: Number(newDuration),
+          }),
         }),
       });
       setCreatedKey(result.license?.key ?? '');
@@ -320,7 +339,8 @@ function AdminConsole() {
     setEditing(license);
     setDraft({
       plan: license.plan,
-      duration_hours: license.duration_hours,
+      duration_minutes: license.duration_minutes,
+      duration_unit: license.duration_minutes % 60 === 0 ? 'hours' : 'minutes',
       expires_at: localDateTime(license.expires_at),
       revoked: license.revoked,
       max_hwid_count: license.max_hwid_count,
@@ -338,7 +358,7 @@ function AdminConsole() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           plan: draft.plan,
-          duration_hours: draft.plan === 'lifetime' ? 0 : Number(draft.duration_hours),
+          duration_minutes: draft.plan === 'lifetime' ? 0 : Number(draft.duration_minutes),
           expires_at: draft.plan === 'lifetime' || !draft.expires_at
             ? null
             : new Date(draft.expires_at).toISOString(),
@@ -434,7 +454,8 @@ function AdminConsole() {
     const needle = search.trim().toLowerCase();
     const matchesText = !needle || license.key.toLowerCase().includes(needle);
     return matchesText && (statusFilter === 'all' || license.status === statusFilter) &&
-      (planFilter === 'all' || license.plan === planFilter);
+      (planFilter === 'all' || license.plan === planFilter) &&
+      (editionFilter === 'all' || license.edition === editionFilter);
   });
   const stats = {
     total: licenses.length,
@@ -442,26 +463,27 @@ function AdminConsole() {
     unactivated: licenses.filter((license) => license.status === 'unactivated').length,
     revoked: licenses.filter((license) => license.status === 'revoked').length,
   };
-  const activeDurationCounts = new Map<string, { plan: Plan; durationHours: number; count: number }>();
+  const activeDurationCounts = new Map<string, { plan: Plan; durationMinutes: number; count: number }>();
   for (const binding of deviceBindings) {
-    const key = `${binding.plan}:${binding.duration_hours}`;
+    const key = `${binding.plan}:${binding.duration_minutes}`;
     const group = activeDurationCounts.get(key);
     if (group) group.count += 1;
     else activeDurationCounts.set(key, {
       plan: binding.plan,
-      durationHours: binding.duration_hours,
+      durationMinutes: binding.duration_minutes,
       count: 1,
     });
   }
   const activeDeviceCount = deviceBindings.length;
   const uniqueActiveHwids = new Set(deviceBindings.map((binding) => binding.hwid_fingerprint)).size;
   const activeDurationGroups = [...activeDurationCounts.values()]
-    .sort((left, right) => left.durationHours - right.durationHours);
+    .sort((left, right) => left.durationMinutes - right.durationMinutes);
 
   const rows = visibleLicenses.map((license) => (
     <Table.Tr key={license.key}>
       <Table.Td>{license.hwid_count} / {license.max_hwid_count === -1 ? 'Unlimited' : license.max_hwid_count}</Table.Td>
       <Table.Td><code className="table-key">{license.key}</code></Table.Td>
+      <Table.Td><span className="plan-tag">{license.edition === 'internal' ? 'Wayne Internal · Extreme' : 'Wayne External'}</span></Table.Td>
       <Table.Td><span className={`plan-tag plan-${license.plan}`}>{planLabel(license.plan)}</span></Table.Td>
       <Table.Td><Badge color={statusColor(license.status)} variant="light" size="sm">{planLabel(license.status)}</Badge></Table.Td>
       <Table.Td className="date-cell">{formatDate(license.expires_at)}</Table.Td>
@@ -585,7 +607,7 @@ function AdminConsole() {
                 <Title order={1}>{activeSection === 'devices' ? 'Devices' : 'License management'}</Title>
                 <Text className="page-subtitle">{activeSection === 'devices' ? 'See active device bindings and per-license device limits.' : 'Track activation, access, and expiry for every key.'}</Text>
               </div>
-              {activeSection === 'licenses' && <Button leftSection={<Plus size={16} />} onClick={() => { setNewPlan('trial'); setNewDuration(72); setCreateOpen(true); }}>Create license</Button>}
+              {activeSection === 'licenses' && <Button leftSection={<Plus size={16} />} onClick={() => { setNewPlan('trial'); setNewEdition('external'); setNewDuration(72 * 60); setNewDurationUnit('hours'); setCreateOpen(true); }}>Create license</Button>}
             </div>
 
             {error && <Alert color="red" icon={<X size={16} />} withCloseButton onClose={() => setError('')} className="management-alert">{error}</Alert>}
@@ -606,17 +628,18 @@ function AdminConsole() {
                   <TextInput leftSection={<Search size={15} />} placeholder="Search key" value={search} onChange={(event) => setSearch(event.currentTarget.value)} aria-label="Search licenses" />
                   <Select aria-label="Filter by status" value={statusFilter} onChange={setStatusFilter} data={[{ value: 'all', label: 'All status' }, { value: 'active', label: 'Active' }, { value: 'unactivated', label: 'Unactivated' }, { value: 'expired', label: 'Expired' }, { value: 'revoked', label: 'Revoked' }]} allowDeselect={false} />
                   <Select aria-label="Filter by plan" value={planFilter} onChange={setPlanFilter} data={[{ value: 'all', label: 'All plans' }, ...planOptions]} allowDeselect={false} />
+                  <Select aria-label="Filter by edition" value={editionFilter} onChange={setEditionFilter} data={[{ value: 'all', label: 'All editions' }, ...editionOptions]} allowDeselect={false} />
                 </div>
               </div>
               <div className="table-scroll">
                 <Table highlightOnHover verticalSpacing="sm" horizontalSpacing="md" className="license-table">
                   <Table.Thead><Table.Tr>
-                    <Table.Th>DEVICES / LIMIT</Table.Th><Table.Th>KEY</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>STATUS</Table.Th>
+                    <Table.Th>DEVICES / LIMIT</Table.Th><Table.Th>KEY</Table.Th><Table.Th>EDITION</Table.Th><Table.Th>PLAN</Table.Th><Table.Th>STATUS</Table.Th>
                     <Table.Th>EXPIRES AT</Table.Th><Table.Th>REMAINING</Table.Th><Table.Th>ACTIVATED AT</Table.Th>
                     <Table.Th>LAST SEEN</Table.Th><Table.Th>ACTIONS</Table.Th>
                   </Table.Tr></Table.Thead>
                   <Table.Tbody>
-                    {rows.length ? rows : <Table.Tr><Table.Td colSpan={9}>
+                    {rows.length ? rows : <Table.Tr><Table.Td colSpan={10}>
                       <div className="empty-state">
                         {loadingLicenses ? <FileClock size={23} /> : <KeyRound size={23} />}
                         <strong>{loadingLicenses ? 'Loading licenses' : licenses.length ? 'No matching licenses' : 'No licenses yet'}</strong>
@@ -637,8 +660,8 @@ function AdminConsole() {
                 </div>
                 <div className="active-device-breakdown">
                   {activeDurationGroups.length ? activeDurationGroups.map((group) => (
-                    <div className="active-duration-item" key={`${group.plan}:${group.durationHours}`}>
-                      <span>{planLabel(group.plan)} · {durationLabel(group.durationHours)}</span>
+                    <div className="active-duration-item" key={`${group.plan}:${group.durationMinutes}`}>
+                      <span>{planLabel(group.plan)} · {durationLabel(group.durationMinutes)}</span>
                       <strong>{group.count}</strong>
                     </div>
                   )) : <span className="active-device-empty">No active devices</span>}
@@ -679,16 +702,37 @@ function AdminConsole() {
 
       <Modal opened={createOpen} onClose={() => setCreateOpen(false)} closeButtonProps={{ 'aria-label': 'Close dialog' }} title="Create license" centered>
         <form onSubmit={createLicense}><Stack gap="md">
+          <Select label="Edition" value={newEdition} onChange={(value) => {
+            if (value === 'external' || value === 'internal') setNewEdition(value);
+          }} data={editionOptions} allowDeselect={false} />
           <Select label="Plan" value={newPlan} onChange={(value) => {
             if (!value) return;
             const nextPlan = value as Plan;
             setNewPlan(nextPlan);
-            if (nextPlan !== 'lifetime') setNewDuration(planDefaults[nextPlan]);
+            if (nextPlan !== 'lifetime') {
+              setNewDuration(planDefaults[nextPlan] * 60);
+              setNewDurationUnit('hours');
+            }
           }} data={planOptions} allowDeselect={false} />
           {newPlan !== 'lifetime' && <>
-            <NumberInput label="Duration" description="Trial time starts on first activation." value={newDuration} onChange={setNewDuration} min={1} max={876000} allowDecimal={false} suffix=" hours" required />
+            <Group align="end" grow>
+              <NumberInput label="Duration" description="Trial time starts on first activation." value={Number(newDuration) / (newDurationUnit === 'hours' ? 60 : 1)} onChange={(value) => setNewDuration(Number(value) * (newDurationUnit === 'hours' ? 60 : 1))} min={1} max={newDurationUnit === 'hours' ? 876000 : 52560000} allowDecimal={false} suffix={` ${newDurationUnit}`} required />
+              <Select label="Unit" value={newDurationUnit} onChange={(value) => {
+                if (value === 'hours' && Number(newDuration) % 60 !== 0) return;
+                if (value === 'hours' || value === 'minutes') setNewDurationUnit(value);
+              }} data={[
+                { value: 'hours', label: 'Hours', disabled: Number(newDuration) % 60 !== 0 },
+                { value: 'minutes', label: 'Minutes' },
+              ]} allowDeselect={false} />
+            </Group>
             <div className="duration-presets">
-              {[['1h', 1], ['1d', 24], ['3d', 72], ['1w', 168], ['1m', 720]].map(([label, hours]) => <Button key={label} type="button" size="compact-sm" variant={newDuration === hours ? 'light' : 'default'} onClick={() => setNewDuration(Number(hours))}>{label}</Button>)}
+              {(newDurationUnit === 'hours'
+                ? [['1h', 1], ['1d', 24], ['3d', 72], ['1w', 168], ['1m', 720]]
+                : [['1m', 1], ['5m', 5], ['15m', 15], ['30m', 30], ['60m', 60]]
+              ).map(([label, duration]) => {
+                const minutes = Number(duration) * (newDurationUnit === 'hours' ? 60 : 1);
+                return <Button key={label} type="button" size="compact-sm" variant={Number(newDuration) === minutes ? 'light' : 'default'} onClick={() => setNewDuration(minutes)}>{label}</Button>;
+              })}
             </div>
           </>}
           {error && <Alert color="red" icon={<X size={16} />}>{error}</Alert>}
@@ -705,7 +749,8 @@ function AdminConsole() {
             setDraft({
               ...draft,
               plan,
-              duration_hours: planDefaults[plan],
+              duration_minutes: planDefaults[plan] * 60,
+              duration_unit: 'hours',
               expires_at: plan === 'lifetime'
                 ? ''
                 : plan !== draft.plan
@@ -716,7 +761,16 @@ function AdminConsole() {
             });
           }} data={planOptions} allowDeselect={false} />
           {draft.plan !== 'lifetime' && <>
-            <NumberInput label="Duration" value={draft.duration_hours} onChange={(value) => setDraft({ ...draft, duration_hours: value })} min={1} max={876000} allowDecimal={false} suffix=" hours" required />
+            <Group align="end" grow>
+              <NumberInput label="Duration" value={Number(draft.duration_minutes) / (draft.duration_unit === 'hours' ? 60 : 1)} onChange={(value) => setDraft({ ...draft, duration_minutes: Number(value) * (draft.duration_unit === 'hours' ? 60 : 1) })} min={1} max={draft.duration_unit === 'hours' ? 876000 : 52560000} allowDecimal={false} suffix={` ${draft.duration_unit}`} required />
+              <Select label="Unit" value={draft.duration_unit} onChange={(value) => {
+                if (value === 'hours' && Number(draft.duration_minutes) % 60 !== 0) return;
+                if (value === 'hours' || value === 'minutes') setDraft({ ...draft, duration_unit: value });
+              }} data={[
+                { value: 'hours', label: 'Hours', disabled: Number(draft.duration_minutes) % 60 !== 0 },
+                { value: 'minutes', label: 'Minutes' },
+              ]} allowDeselect={false} />
+            </Group>
             <TextInput label="Expiry" type="datetime-local" value={draft.expires_at} onChange={(event) => setDraft({ ...draft, expires_at: event.currentTarget.value })} />
           </>}
           <NumberInput label="Maximum devices (-1 for unlimited)" value={draft.max_hwid_count} onChange={(value) => setDraft({ ...draft, max_hwid_count: value })} min={-1} max={10000} allowDecimal={false} required />

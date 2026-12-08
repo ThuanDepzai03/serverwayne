@@ -89,10 +89,10 @@ const plans = [
   { code: 'month', edition: 'Wayne External', name: '1 month', duration: '30 days', price: 60000 },
   { code: 'three_months', edition: 'Wayne External', name: '3 months', duration: '90 days', price: 120000, featured: true },
   { code: 'lifetime', edition: 'Wayne External', name: 'Lifetime', duration: 'Unlimited', price: 250000 },
-  { code: 'internal_day', edition: 'Wayne Internal', name: '1 day', duration: '24 hours', price: 10000 },
-  { code: 'internal_month', edition: 'Wayne Internal', name: '1 month', duration: '30 days', price: 120000 },
-  { code: 'internal_three_months', edition: 'Wayne Internal', name: '3 months', duration: '90 days', price: 240000, featured: true },
-  { code: 'internal_lifetime', edition: 'Wayne Internal', name: 'Lifetime', duration: 'Unlimited', price: 500000 },
+  { code: 'internal_day', edition: 'Wayne Internal · Extreme', name: '1 day', duration: '24 hours', price: 10000 },
+  { code: 'internal_month', edition: 'Wayne Internal · Extreme', name: '1 month', duration: '30 days', price: 120000 },
+  { code: 'internal_three_months', edition: 'Wayne Internal · Extreme', name: '3 months', duration: '90 days', price: 240000, featured: true },
+  { code: 'internal_lifetime', edition: 'Wayne Internal · Extreme', name: 'Lifetime', duration: 'Unlimited', price: 500000 },
 ] as const;
 
 function formatPrice(value: number) {

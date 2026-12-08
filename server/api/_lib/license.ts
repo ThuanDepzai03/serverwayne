@@ -490,9 +490,15 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
       return send(res, 400, { error: 'invalid_request' });
     }
     const plan = req.body.plan;
-    const durationHours = plan === 'lifetime' ? 0 : req.body.duration_hours;
+    const edition = req.body.edition === undefined ? 'external' : req.body.edition;
+    const durationMinutes = plan === 'lifetime' ? 0 : req.body.duration_minutes !== undefined
+      ? req.body.duration_minutes
+      : Number.isSafeInteger(req.body.duration_hours) ? Number(req.body.duration_hours) * 60 : undefined;
+    if (edition !== 'external' && edition !== 'internal') {
+      return send(res, 400, { error: 'invalid_request' });
+    }
     if (plan !== 'lifetime' &&
-        (!Number.isSafeInteger(durationHours) || Number(durationHours) < 1 || Number(durationHours) > 876000)) {
+        (!Number.isSafeInteger(durationMinutes) || Number(durationMinutes) < 1 || Number(durationMinutes) > 52560000)) {
       return send(res, 400, { error: 'invalid_request' });
     }
 
@@ -500,7 +506,8 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
     const { data, error } = await client.rpc('admin_create_license', {
       p_key: key,
       p_plan: plan,
-      p_duration_hours: durationHours,
+      p_duration_minutes: durationMinutes,
+      p_edition: edition,
     });
     if (error || !data) return send(res, 500, { error: 'internal_error' });
     return send(res, 201, { license: data });
@@ -520,9 +527,11 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
       return send(res, 400, { error: 'invalid_request' });
     }
     const plan = req.body.plan;
-    const durationHours = plan === 'lifetime' ? 0 : req.body.duration_hours;
+    const durationMinutes = plan === 'lifetime' ? 0 : req.body.duration_minutes !== undefined
+      ? req.body.duration_minutes
+      : Number.isSafeInteger(req.body.duration_hours) ? Number(req.body.duration_hours) * 60 : undefined;
     if (plan !== 'lifetime' &&
-        (!Number.isSafeInteger(durationHours) || Number(durationHours) < 1 || Number(durationHours) > 876000)) {
+        (!Number.isSafeInteger(durationMinutes) || Number(durationMinutes) < 1 || Number(durationMinutes) > 52560000)) {
       return send(res, 400, { error: 'invalid_request' });
     }
     let expiresAt: string | null = null;
@@ -534,10 +543,10 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
       }
     }
 
-    const { data, error } = await client.rpc('admin_update_license', {
+    const { data, error } = await client.rpc('admin_update_license_minutes', {
       p_key: key,
       p_plan: plan,
-      p_duration_hours: durationHours,
+      p_duration_minutes: durationMinutes,
       p_expires_at: expiresAt,
       p_revoked: req.body.revoked,
       p_max_hwid_count: Number(req.body.max_hwid_count),
