@@ -87,7 +87,7 @@ describe('customer portal API handlers', () => {
     const fake = customerClient({
       user: verifiedUser,
       rpcData: {
-        licenses: [{ id: licenseId, key: 'secret-license-key-1234', plan: 'trial' }],
+        licenses: [{ id: licenseId, key: 'secret-license-key-1234', plan: 'trial', edition: 'both' }],
         orders: [{ id: 'order-1', license_key: 'secret-order-key-5678' }],
       },
     });
@@ -100,7 +100,7 @@ describe('customer portal API handlers', () => {
     await handlers.dashboard(request('GET', undefined, 'Bearer access-token'), response);
 
     expect(result.body?.licenses).toEqual([
-      expect.objectContaining({ license_id: licenseId, key: '****1234', key_masked: '****1234' }),
+      expect.objectContaining({ license_id: licenseId, key: '****1234', key_masked: '****1234', edition: 'both' }),
     ]);
     expect(result.body?.orders).toEqual([
       expect.objectContaining({ license_key: '****5678' }),
@@ -415,7 +415,8 @@ describe('customer portal API handlers', () => {
     ['internal_month', 120000],
     ['internal_three_months', 240000],
     ['internal_lifetime', 500000],
-  ])('creates a separate Wayne Internal order for %s', async (planCode, priceVnd) => {
+    ['universal_hour', 5000],
+  ])('creates a catalog order for %s at the server-assigned price', async (planCode, priceVnd) => {
     const fake = customerClient({
       user: verifiedUser,
       rpcData: { id: 'order-1', plan_code: planCode, price_vnd: priceVnd },
@@ -431,6 +432,7 @@ describe('customer portal API handlers', () => {
       p_transfer_reference: expect.stringMatching(/^WAYNE-[A-F0-9]{12}$/),
     });
     expect(result.status).toBe(201);
+    expect(result.body?.order).toMatchObject({ plan_code: planCode, price_vnd: priceVnd });
   });
   it('creates a pending order for manual Telegram payment when bank details are not configured', async () => {
     const fake = customerClient({

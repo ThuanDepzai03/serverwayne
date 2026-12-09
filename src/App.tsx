@@ -50,7 +50,7 @@ import TournamentPage from './TournamentPage';
 import DevTrialUserPreview from './DevTrialUserPreview';
 
 type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'year' | 'lifetime';
-type Edition = 'external' | 'internal';
+type Edition = 'external' | 'internal' | 'both';
 type Status = 'active' | 'expired' | 'revoked' | 'unactivated';
 type License = {
   key: string;
@@ -126,6 +126,7 @@ const planDefaults: Record<Plan, number> = {
 const editionOptions = [
   { value: 'external', label: 'Wayne External' },
   { value: 'internal', label: 'Wayne Internal · Extreme (DLL access)' },
+  { value: 'both', label: 'Wayne Universal · External + Internal' },
 ];
 
 async function requestJson(url: string, init?: RequestInit): Promise<ApiResult> {
@@ -484,7 +485,7 @@ function AdminConsole() {
     <Table.Tr key={license.key}>
       <Table.Td>{license.hwid_count} / {license.max_hwid_count === -1 ? 'Unlimited' : license.max_hwid_count}</Table.Td>
       <Table.Td><code className="table-key">{license.key}</code></Table.Td>
-      <Table.Td><span className="plan-tag">{license.edition === 'internal' ? 'Wayne Internal · Extreme' : 'Wayne External'}</span></Table.Td>
+      <Table.Td><span className="plan-tag">{license.edition === 'both' ? 'Wayne Universal · External + Internal' : license.edition === 'internal' ? 'Wayne Internal · Extreme' : 'Wayne External'}</span></Table.Td>
       <Table.Td><span className={`plan-tag plan-${license.plan}`}>{planLabel(license.plan)}</span></Table.Td>
       <Table.Td><Badge color={statusColor(license.status)} variant="light" size="sm">{planLabel(license.status)}</Badge></Table.Td>
       <Table.Td className="date-cell">{formatDate(license.expires_at)}</Table.Td>
@@ -704,7 +705,7 @@ function AdminConsole() {
       <Modal opened={createOpen} onClose={() => setCreateOpen(false)} closeButtonProps={{ 'aria-label': 'Close dialog' }} title="Create license" centered>
         <form onSubmit={createLicense}><Stack gap="md">
           <Select label="Edition" value={newEdition} onChange={(value) => {
-            if (value === 'external' || value === 'internal') setNewEdition(value);
+            if (value === 'external' || value === 'internal' || value === 'both') setNewEdition(value);
           }} data={editionOptions} allowDeselect={false} />
           <Select label="Plan" value={newPlan} onChange={(value) => {
             if (!value) return;

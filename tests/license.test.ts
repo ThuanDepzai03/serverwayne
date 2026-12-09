@@ -411,6 +411,21 @@ describe('license API handlers', () => {
     });
   });
 
+  it('accepts Both editions for admin-created universal licenses', async () => {
+    const client = clientWithRpc({ ...activeTrial, plan: 'hour', edition: 'both', duration_minutes: 60 });
+    const handlers = createAdminLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });
+    const { response, result } = responseHarness();
+
+    await handlers.create(request('POST', { plan: 'hour', duration_minutes: 60, edition: 'both' }, {
+      authorization: 'Bearer private-admin-secret',
+    }), response);
+
+    expect(client.rpc).toHaveBeenCalledWith('admin_create_license', {
+      p_key: expect.any(String), p_plan: 'hour', p_duration_minutes: 60, p_edition: 'both',
+    });
+    expect(result.status).toBe(201);
+  });
+
   it('rejects invalid edition and minute durations before calling the create RPC', async () => {
     const client = clientWithRpc(activeTrial);
     const handlers = createAdminLicenseHandlers({ client, env: { ADMIN_SECRET: 'private-admin-secret' } });

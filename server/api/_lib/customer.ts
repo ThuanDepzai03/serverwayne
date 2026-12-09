@@ -57,6 +57,7 @@ function maskLicense(value: unknown): Record<string, unknown> | null {
   };
   for (const field of [
     'plan',
+    'edition',
     'duration_hours',
     'expires_at',
     'activated_at',
@@ -247,6 +248,7 @@ export function createCustomerHandlers({
         ![
           'day', 'month', 'three_months', 'lifetime',
           'internal_day', 'internal_month', 'internal_three_months', 'internal_lifetime',
+          'universal_hour',
         ].includes(String(req.body.plan_code))) {
       return send(res, 400, { error: 'invalid_request' });
     }

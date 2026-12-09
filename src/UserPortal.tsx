@@ -41,6 +41,7 @@ type CustomerLicense = {
   license_id: string;
   key: string;
   plan: string;
+  edition: 'external' | 'internal' | 'both';
   duration_hours: number;
   expires_at: string | null;
   activated_at: string | null;
@@ -88,6 +89,7 @@ type ApiResult = Record<string, unknown> & {
 const adminTelegramUrl = 'https://t.me/+enKquWNQbLI1ZDE1';
 
 const plans = [
+  { code: 'universal_hour', edition: 'Wayne Universal · Both editions', name: 'One-time access', duration: '1 hour after first activation', price: 5000, description: 'One key unlocks Wayne External and Internal · Extreme at the same time.' },
   { code: 'day', edition: 'Wayne External', name: '1 day', duration: '24 hours', price: 5000 },
   { code: 'month', edition: 'Wayne External', name: '1 month', duration: '30 days', price: 60000 },
   { code: 'three_months', edition: 'Wayne External', name: '3 months', duration: '90 days', price: 120000, featured: true },
@@ -192,7 +194,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
   const [launching, setLaunching] = useState(false);
   const [activationCode, setActivationCode] = useState('');
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
-  const [purchaseFilter, setPurchaseFilter] = useState<'all' | 'external' | 'internal'>('all');
+  const [purchaseFilter, setPurchaseFilter] = useState<'all' | 'external' | 'internal' | 'both'>('all');
   const [purchaseSearch, setPurchaseSearch] = useState('');
   const [claimCode, setClaimCode] = useState(code ?? '');
   const [claimLicenseId, setClaimLicenseId] = useState('');
@@ -730,7 +732,8 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
   const visiblePlans = plans.filter((plan) => {
     const editionMatch = purchaseFilter === 'all'
       || (purchaseFilter === 'internal' && plan.code.startsWith('internal_'))
-      || (purchaseFilter === 'external' && !plan.code.startsWith('internal_'));
+      || (purchaseFilter === 'external' && !plan.code.startsWith('internal_') && plan.code !== 'universal_hour')
+      || (purchaseFilter === 'both' && plan.code === 'universal_hour');
     const searchMatch = `${plan.edition} ${plan.name} ${plan.duration}`.toLowerCase().includes(purchaseSearch.trim().toLowerCase());
     return editionMatch && searchMatch;
   });
@@ -881,6 +884,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
                   ['all', 'All licenses'],
                   ['external', 'Wayne External'],
                   ['internal', 'Wayne Internal'],
+                  ['both', 'Both editions'],
                 ] as const).map(([value, label]) => (
                   <button key={value} className={purchaseFilter === value ? 'active' : ''} onClick={() => setPurchaseFilter(value)}>
                     {label}
@@ -901,14 +905,16 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
             <div className="portal-store-grid">
               {visiblePlans.map((plan) => {
                 const isInternal = plan.code.startsWith('internal_');
+                const isUniversal = plan.code === 'universal_hour';
                 return (
-                  <article className={`portal-store-card${'featured' in plan && plan.featured ? ' featured' : ''}`} key={plan.code}>
+                  <article className={`portal-store-card${'featured' in plan && plan.featured ? ' featured' : ''}${isUniversal ? ' universal' : ''}`} key={plan.code}>
                     {'featured' in plan && plan.featured && <span className="portal-store-badge">Popular</span>}
-                    <div className={`portal-store-artwork ${isInternal ? 'internal' : 'external'}`}>
+                    {isUniversal && <span className="portal-store-badge universal-badge">ONE-TIME</span>}
+                    <div className={`portal-store-artwork ${isUniversal ? 'universal' : isInternal ? 'internal' : 'external'}`}>
                       <div className="portal-store-art-grid" />
                       <div className="portal-store-art-logo"><img src="/wayne-purple-ribbon-logo.png" alt="" /></div>
                       <div className="portal-store-art-label">
-                        <span>{isInternal ? 'INTERNAL · EXTREME' : 'EXTERNAL'}</span>
+                        <span>{isUniversal ? 'EXTERNAL + INTERNAL' : isInternal ? 'INTERNAL · EXTREME' : 'EXTERNAL'}</span>
                         <strong>WAYNE</strong>
                       </div>
                     </div>
@@ -916,6 +922,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
                       <span className="portal-store-edition-name">{plan.edition}</span>
                       <h2>{plan.name}</h2>
                       <p>{plan.duration}</p>
+                      {'description' in plan && <p className="portal-store-description">{plan.description}</p>}
                       <div className="portal-store-price">
                         <strong>{formatPrice(plan.price)}</strong>
                         <span title="USD equivalent">{formatUsdEquivalent(plan.price)}</span>
@@ -1010,10 +1017,11 @@ function LicenseCard({ license }: {
     <article className="portal-license-card">
       <div className="portal-license-icon"><KeyRound size={18} /></div>
       <div className="portal-license-info">
-        <div className="portal-license-title"><strong>{license.plan === 'trial' ? 'Trial' : license.plan === 'lifetime' ? 'Lifetime' : `${license.plan} plan`}</strong><span className={`portal-license-status status-${license.status}`}>{statusText[license.status]}</span></div>
+        <div className="portal-license-title"><strong>{license.edition === 'both' ? 'Wayne Universal · 1 hour' : license.plan === 'trial' ? 'Trial' : license.plan === 'lifetime' ? 'Lifetime' : `${license.plan} plan`}</strong><span className={`portal-license-status status-${license.status}`}>{statusText[license.status]}</span></div>
         <code>{license.key}</code>
         <div className="portal-license-meta">
-          <span><Clock3 size={13} /> {license.plan === 'lifetime' ? 'Unlimited' : license.status === 'unactivated' ? 'Starts on activation' : `Expires ${formatDate(license.expires_at)}`}</span>
+          <span><Clock3 size={13} /> {license.plan === 'lifetime' ? 'Unlimited' : license.status === 'unactivated' ? license.edition === 'both' ? '1 hour starts on activation' : 'Starts on activation' : `Expires ${formatDate(license.expires_at)}`}</span>
+          {license.edition === 'both' && <span>External + Internal · Extreme</span>}
           {license.share_bonus_hours > 0 && <span><Share2 size={13} /> +{license.share_bonus_hours / 24} share days</span>}
         </div>
       </div>

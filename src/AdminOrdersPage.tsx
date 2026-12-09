@@ -40,6 +40,7 @@ function price(value: number) {
 }
 
 const planNames: Record<string, string> = {
+  universal_hour: 'Wayne Universal · External + Internal · 1 hour',
   day: 'Wayne External · 1 day',
   month: 'Wayne External · 1 month',
   three_months: 'Wayne External · 3 months',

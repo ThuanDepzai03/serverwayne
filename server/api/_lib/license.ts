@@ -494,7 +494,7 @@ export function createAdminLicenseHandlers({ client, env }: AdminLicenseHandlerO
     const durationMinutes = plan === 'lifetime' ? 0 : req.body.duration_minutes !== undefined
       ? req.body.duration_minutes
       : Number.isSafeInteger(req.body.duration_hours) ? Number(req.body.duration_hours) * 60 : undefined;
-    if (edition !== 'external' && edition !== 'internal') {
+    if (edition !== 'external' && edition !== 'internal' && edition !== 'both') {
       return send(res, 400, { error: 'invalid_request' });
     }
     if (plan !== 'lifetime' &&

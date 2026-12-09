@@ -281,9 +281,12 @@
 }
 .portal-store-card:hover { transform: translateY(-3px); border-color: #3a4c70; }
 .portal-store-card.featured { border-color: #526da4; box-shadow: 0 12px 36px rgba(37, 62, 117, .12); }
+.portal-store-card.universal { border-color: #657fc4; box-shadow: 0 12px 36px rgba(78, 105, 177, .16); }
 .portal-store-badge { position: absolute; z-index: 3; top: 10px; right: 10px; padding: 5px 8px; color: #dfe7ff; background: #25365e; border-radius: 999px; font-size: 8px; font-weight: 800; }
+.portal-store-card .universal-badge { right: auto; left: 10px; color: #f0e9ff; background: #48356d; }
 .portal-store-artwork { position: relative; height: 180px; overflow: hidden; background: radial-gradient(circle at 50% 70%, #354a79, transparent 28%), linear-gradient(135deg, #111a2a, #1e3152); }
 .portal-store-artwork.internal { background: radial-gradient(circle at 50% 70%, #684b86, transparent 28%), linear-gradient(135deg, #171225, #38234d); }
+.portal-store-artwork.universal { background: radial-gradient(circle at 30% 70%, #354a79, transparent 32%), radial-gradient(circle at 75% 65%, #684b86, transparent 34%), linear-gradient(135deg, #111a2a, #27203d); }
 .portal-store-art-grid { position: absolute; inset: 0; opacity: .16; background-image: linear-gradient(rgba(255,255,255,.12) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.12) 1px, transparent 1px); background-size: 24px 24px; transform: perspective(300px) rotateX(58deg) scale(1.7); transform-origin: center bottom; }
 .portal-store-art-logo { position: absolute; top: 38px; left: 50%; display: grid; width: 82px; height: 82px; place-items: center; transform: translateX(-50%); }
 .portal-store-art-logo img { width: 100%; height: 100%; object-fit: cover; filter: drop-shadow(0 16px 20px rgba(0,0,0,.5)); transform: scale(1.12); }
@@ -294,6 +297,7 @@
 .portal-store-edition-name { color: #7f8aa0; font-size: 8px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
 .portal-store-card-body h2 { margin: 2px 0 0; color: #edf2ff; font-size: 16px; letter-spacing: -.035em; }
 .portal-store-card-body p { margin: 0; color: #8792a7; font-size: 9px; }
+.portal-store-card-body .portal-store-description { min-height: 28px; color: #aab4c7; line-height: 1.5; }
 .portal-store-price { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 10px 0 8px; }
 .portal-store-price strong { color: #f2f5ff; font-size: 18px; }
 .portal-store-price span { color: #7f8da7; font-size: 9px; }
