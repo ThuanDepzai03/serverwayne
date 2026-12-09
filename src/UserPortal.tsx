@@ -11,10 +11,13 @@ import {
   Copy,
   CreditCard,
   Download,
+  Filter,
   KeyRound,
+  LayoutGrid,
   LogOut,
   Plus,
   Play,
+  Search,
   Share2,
   ShieldCheck,
   Sparkles,
@@ -189,6 +192,8 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
   const [launching, setLaunching] = useState(false);
   const [activationCode, setActivationCode] = useState('');
   const [selectedPlan, setSelectedPlan] = useState<string | null>(null);
+  const [purchaseFilter, setPurchaseFilter] = useState<'all' | 'external' | 'internal'>('all');
+  const [purchaseSearch, setPurchaseSearch] = useState('');
   const [claimCode, setClaimCode] = useState(code ?? '');
   const [claimLicenseId, setClaimLicenseId] = useState('');
   const [licenseKeyInput, setLicenseKeyInput] = useState('');
@@ -722,8 +727,16 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
     ?? activeLicenseList[0];
   const trialLicenses = dashboard.licenses.filter((license) => license.plan === 'trial' && license.status === 'active');
   const contactOrder = createdOrder ?? dashboard.orders.find((order) => order.status === 'pending') ?? null;
+  const visiblePlans = plans.filter((plan) => {
+    const editionMatch = purchaseFilter === 'all'
+      || (purchaseFilter === 'internal' && plan.code.startsWith('internal_'))
+      || (purchaseFilter === 'external' && !plan.code.startsWith('internal_'));
+    const searchMatch = `${plan.edition} ${plan.name} ${plan.duration}`.toLowerCase().includes(purchaseSearch.trim().toLowerCase());
+    return editionMatch && searchMatch;
+  });
+
   return (
-    <main className="portal-dashboard">
+    <main className={`portal-dashboard${activeTab === 'purchase' ? ' portal-store-dashboard' : ''}`}>
       <aside className="portal-sidebar">
         <a className="portal-brand" href="/">
           <span><img src="/wayne-purple-ribbon-logo.png" alt="" /></span>
@@ -849,21 +862,73 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
             <OrderList orders={dashboard.orders} />
           </>}
 
-          {activeTab === 'purchase' && <>
-            <div className="portal-heading"><div><div className="portal-label"><span /> CHOOSE YOUR PLAN</div><h1>Get a license.</h1><p>Pay by bank transfer. Your license is issued after the admin confirms payment.</p></div></div>
-            <div className="portal-plan-grid">
-              {plans.map((plan) => <article className={`portal-plan-card${'featured' in plan && plan.featured ? ' featured' : ''}`} key={plan.code}>
-                {'featured' in plan && plan.featured && <span className="portal-plan-badge">MOST POPULAR</span>}
-                <span className="portal-plan-duration">{plan.edition}</span>
-                <h2>{plan.name}</h2>
-                <small>{plan.duration}</small>
-                <strong className="portal-plan-price">
-                  <span>{formatPrice(plan.price)}</span>
-                  <small title="USD equivalent using the prize-pool conversion formula">{formatUsdEquivalent(plan.price)}</small>
-                </strong>
-                <button onClick={() => void placeOrder(plan.code)} disabled={loading}>{loading && selectedPlan === plan.code ? 'Creating order…' : 'Choose plan'} <ArrowRight size={14} /></button>
-              </article>)}
+          {activeTab === 'purchase' && <div className="portal-store-view">
+            <div className="portal-store-heading">
+              <div>
+                <span className="portal-store-breadcrumb">STORE / LICENSES</span>
+                <h1>Our licenses</h1>
+                <p>{visiblePlans.length} plans available</p>
+              </div>
+              <div className="portal-store-edition">
+                <span className={purchaseFilter === 'external' ? 'active' : ''}>External</span>
+                <span className={purchaseFilter === 'internal' ? 'active' : ''}>Internal</span>
+              </div>
             </div>
+
+            <div className="portal-store-toolbar">
+              <div className="portal-store-filters" aria-label="License edition filters">
+                {([
+                  ['all', 'All licenses'],
+                  ['external', 'Wayne External'],
+                  ['internal', 'Wayne Internal'],
+                ] as const).map(([value, label]) => (
+                  <button key={value} className={purchaseFilter === value ? 'active' : ''} onClick={() => setPurchaseFilter(value)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <div className="portal-store-search-row">
+                <label className="portal-store-search">
+                  <Search size={15} />
+                  <input value={purchaseSearch} onChange={(event) => setPurchaseSearch(event.currentTarget.value)} placeholder="Search licenses…" />
+                </label>
+                <button className="portal-store-filter-button" type="button"><Filter size={15} /> Filters</button>
+                <button className="portal-store-layout-button" type="button" aria-label="Grid view"><LayoutGrid size={16} /></button>
+              </div>
+            </div>
+
+            <div className="portal-store-count">Showing <strong>{visiblePlans.length}</strong> licenses</div>
+            <div className="portal-store-grid">
+              {visiblePlans.map((plan) => {
+                const isInternal = plan.code.startsWith('internal_');
+                return (
+                  <article className={`portal-store-card${'featured' in plan && plan.featured ? ' featured' : ''}`} key={plan.code}>
+                    {'featured' in plan && plan.featured && <span className="portal-store-badge">Popular</span>}
+                    <div className={`portal-store-artwork ${isInternal ? 'internal' : 'external'}`}>
+                      <div className="portal-store-art-grid" />
+                      <div className="portal-store-art-logo"><img src="/wayne-purple-ribbon-logo.png" alt="" /></div>
+                      <div className="portal-store-art-label">
+                        <span>{isInternal ? 'INTERNAL · EXTREME' : 'EXTERNAL'}</span>
+                        <strong>WAYNE</strong>
+                      </div>
+                    </div>
+                    <div className="portal-store-card-body">
+                      <span className="portal-store-edition-name">{plan.edition}</span>
+                      <h2>{plan.name}</h2>
+                      <p>{plan.duration}</p>
+                      <div className="portal-store-price">
+                        <strong>{formatPrice(plan.price)}</strong>
+                        <span title="USD equivalent">{formatUsdEquivalent(plan.price)}</span>
+                      </div>
+                      <button onClick={() => void placeOrder(plan.code)} disabled={loading}>
+                        {loading && selectedPlan === plan.code ? 'Creating order…' : 'Choose plan'} <ArrowRight size={14} />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+            {!visiblePlans.length && <div className="portal-store-empty">No licenses match your search.</div>}
             <p className="portal-pricing-note">USD figures use the prize-pool conversion formula. Bank transfers must match the VND amount.</p>
             {payment && <section className="portal-payment-card">
               <div className="portal-payment-heading"><span className="portal-payment-icon"><CreditCard size={18} /></span><div><span className="portal-kicker">BANK TRANSFER</span><h2>Payment details</h2></div></div>
@@ -881,7 +946,7 @@ export default function UserPortal({ page, code }: { page: PortalPage; code?: st
             </section>}
             <div className="portal-section-heading"><div><span className="portal-kicker">YOUR ORDERS</span><h2>Purchase history</h2></div></div>
             <OrderList orders={dashboard.orders} />
-          </>}
+          </div>}
 
           {activeTab === 'share' && <>
             <div className="portal-heading"><div><div className="portal-label"><span /> SHARE REWARDS</div><h1>Share the bonus.</h1><p>You and your friends can earn up to 3 extra days for an active trial.</p></div></div>
