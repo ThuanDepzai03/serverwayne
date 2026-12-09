@@ -57,6 +57,7 @@ html[data-theme='dark'] .tournament-page {
   color: var(--wayne-text);
   background: var(--wayne-bg);
 }
+html[data-theme='dark'] .tournament-page { --tournament-bg-rgb: 13, 13, 18; }
 
 html[data-theme='dark'] .sidebar,
 html[data-theme='dark'] .portal-sidebar {

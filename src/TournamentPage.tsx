@@ -81,9 +81,11 @@ export default function TournamentPage() {
       </header>
       <div className="tournament-content">
         <div className="tournament-heading">
-          <span className="portal-kicker">WAYNE COMMUNITY</span>
-          <h1>Quarterly tournament prizes</h1>
-          <p>Quarter boundaries follow Vietnam time (ICT). Prize estimates update as purchases are approved; final results are published after each quarter closes.</p>
+          <div className="tournament-heading-copy">
+            <span className="portal-kicker">WAYNE COMMUNITY</span>
+            <h1>Quarterly tournament prizes</h1>
+            <p>Quarter boundaries follow Vietnam time (ICT). Prize estimates update as purchases are approved; final results are published after each quarter closes.</p>
+          </div>
         </div>
 
         {error && <div className="portal-alert portal-alert-error">{error}</div>}

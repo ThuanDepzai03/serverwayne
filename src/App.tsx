@@ -47,6 +47,7 @@ import AdminTournamentPage from './AdminTournamentPage';
 import AdminDllsPage from './AdminDllsPage';
 import AdminFpsPage from './AdminFpsPage';
 import TournamentPage from './TournamentPage';
+import DevTrialUserPreview from './DevTrialUserPreview';
 
 type Plan = 'trial' | 'hour' | 'day' | 'week' | 'month' | 'year' | 'lifetime';
 type Edition = 'external' | 'internal';
@@ -818,6 +819,7 @@ function AdminConsole() {
 
 export default function App() {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (import.meta.env.DEV && path === '/dev/trial-user') return <DevTrialUserPreview />;
   if (path === '/admin/orders') return <AdminOrdersPage />;
   if (path === '/admin/tournament') return <AdminTournamentPage />;
   if (path === '/tournament') return <TournamentPage />;

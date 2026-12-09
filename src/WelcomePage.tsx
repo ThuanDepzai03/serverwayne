@@ -8,11 +8,11 @@ export default function WelcomePage() {
           <span className="welcome-brand-mark">
             <img src="/wayne-purple-ribbon-logo.png" alt="" />
           </span>
-          <span>WAYNE<span className="welcome-brand-light">EXTERNAL</span></span>
+          <span>WAYNE<span className="welcome-brand-light">EXTREME</span></span>
         </a>
         <nav className="welcome-nav-links" aria-label="Main navigation">
           <a href="#welcome">Welcome</a>
-          <a href="#community">Community</a>
+          <a href="https://discord.gg/SHW5pSkAb" target="_blank" rel="noopener noreferrer">Community</a>
           <a href="/tournament">Tournament prizes</a>
         </nav>
         <div className="welcome-nav-actions">
@@ -26,9 +26,12 @@ export default function WelcomePage() {
       <section className="welcome-hero" id="welcome">
         <div className="welcome-copy">
           <div className="welcome-eyebrow"><span /> YOUR WAYNE COMMUNITY</div>
-          <h1>Your place<br /><span>to belong.</span></h1>
+          <h1>Get Tools.<br /><span>Dominate Games.</span></h1>
           <p>
-            Welcome to Wayne External — a dedicated space for our community.
+            Tired of running into cheaters every time you play? Frustrated when the enemy team is blatantly hacking and there's nothing you can do about it? 😂
+</p> 
+<p>
+We've got your back. We offer the same kind of service at just HALF their price — and chances are, we're even better at what we do. 😉
           </p>
           <div className="welcome-actions">
             <a className="welcome-primary-action" href="/register">
@@ -59,7 +62,7 @@ export default function WelcomePage() {
             </div>
             <div className="welcome-art-caption">
               <span>WELCOME TO</span>
-              <strong>WAYNE<span> EXTERNAL</span></strong>
+              <strong>WAYNE<span> EXTREME</span></strong>
             </div>
             <div className="welcome-art-footer">
               <span>PRIVATE SERVER</span>
